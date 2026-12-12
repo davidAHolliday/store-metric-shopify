@@ -12,14 +12,23 @@ export const links = () => [{ rel: "stylesheet", href: polarisStyles }];
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   await authenticate.admin(request);
 
-  return { apiKey: process.env.SHOPIFY_MM_CLIENT_ID || process.env.SHOPIFY_API_KEY || "" };
+  // Standalone (unembedded) mode while the app runs outside the admin iframe:
+  // AppProvider's embedded bridge bounces standalone loads back to admin,
+  // causing the /auth -> exit-iframe loop observed 2026-12-12. Re-add
+  // isEmbeddedApp when the embedded strategy returns at M3.
+  const isEmbeddedApp = process.env.MM_EMBEDDED === "1";
+
+  return {
+    apiKey: process.env.SHOPIFY_MM_CLIENT_ID || process.env.SHOPIFY_API_KEY || "",
+    isEmbeddedApp,
+  };
 };
 
 export default function App() {
-  const { apiKey } = useLoaderData<typeof loader>();
+  const { apiKey, isEmbeddedApp } = useLoaderData<typeof loader>();
 
   return (
-    <AppProvider isEmbeddedApp apiKey={apiKey}>
+    <AppProvider isEmbeddedApp={isEmbeddedApp} apiKey={apiKey}>
       <NavMenu>
         <Link to="/app" rel="home">
           Dashboard
