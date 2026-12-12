@@ -54,22 +54,18 @@ export default function App() {
         </Link>
         <Link to={`/app/stores${q}`}>Connected stores</Link>
         <Link to={`/app/widget${q}`}>Sales widget</Link>
-      </NavMenu>
-      <NavMenu>
-        <Link to={`/app${q}`} rel="home">
-          Dashboard
-        </Link>
-        <Link to={`/app/stores${q}`}>Connected stores</Link>
-        <Link to={`/app/widget${q}`}>Sales widget</Link>
+        <Link to={`/app/billing${q}`}>Plan & billing</Link>
       </NavMenu>
       {/* M3.6: active-context banner — makes cross-store switches visible */}
       <div style={{
         background: "#eaf3ff", borderBottom: "1px solid #c5dcff",
         padding: "8px 24px", fontSize: "14px", color: "#1f2b3f",
       }}>
-        Viewing data for <strong>{shop}</strong>
-        {" · "}
-        <Link to={`/app/stores${q}`} style={{ color: ACCENT_BLUE }}>switch store</Link>
+        <span style={{opacity:0.75}}>Active store:</span> <strong>{shop}</strong>
+        {" — "}
+        <Link to={`/app/stores${q}`} style={{ color: ACCENT_BLUE, textDecoration:"underline" }}>
+          switch or connect stores
+        </Link>
       </div>
       <Outlet />
     </AppProvider>
