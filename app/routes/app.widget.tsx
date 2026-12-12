@@ -18,6 +18,7 @@ import {
   Text,
   TextField,
 } from "@shopify/polaris";
+import { WidgetPreview } from "../components/dashboard-ui";
 import { TitleBar } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-remix/server";
 import { useMemo, useState } from "react";
