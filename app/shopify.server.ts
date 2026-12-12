@@ -16,6 +16,9 @@ import { backfillStore } from "./lib/ingest.server";
 // Values are provided via `.env` (gitignored) or the process environment.
 const CLIENT_ID = process.env.SHOPIFY_MM_CLIENT_ID!;
 const SECRET = process.env.SHOPIFY_MM_SECRET;
+
+/** Shared scope list (used by shopifyApp config and the M2.4 loop-breaker). */
+export const APP_SCOPES = (process.env.SCOPES || "read_orders,read_products").split(",");
 const APP_URL = process.env.SHOPIFY_APP_URL || "http://localhost:6833";
 
 if (!CLIENT_ID || !SECRET) {
@@ -33,7 +36,7 @@ const shopify = shopifyApp({
   apiKey: CLIENT_ID,
   apiSecretKey: SECRET,
   apiVersion: API_VERSION,
-  scopes: (process.env.SCOPES || "read_orders,read_products").split(","),
+  scopes: APP_SCOPES,
   appUrl: APP_URL,
   authPathPrefix: "/auth",
   // Mirror AppProvider's embedded stance (M2.2). When MM_EMBEDDED!=1 the app
@@ -84,3 +87,75 @@ export const unauthenticated = shopify.unauthenticated;
 export const login = shopify.login;
 export const registerWebhooks = shopify.registerWebhooks;
 export const sessionStorage = shopify.sessionStorage;
+
+// ---------------------------------------------------------------------------
+// M2.4 — standalone (MM_EMBEDDED=0) post-OAuth landing loop-breaker
+// ---------------------------------------------------------------------------
+// Problem: after the consent callback the SDK re-lands the browser on
+// /?shop=...&hmac=...&session=<possibly-stale id>... In standalone mode the SDK
+// derives the session id EXCLUSIVELY from the signed `shopify_app_session`
+// cookie (shopify-api getCurrentSessionId → Cookies.getAndVerify; the `session`
+// URL param is never consulted for offline lookup). When that cookie is missing
+// or unverifiable (purged browser cookie, admin deep-link, third-party cookie
+// loss) authenticate.admin throws a redirect back into OAuth even though a
+// perfectly valid OFFLINE session row still exists in storage — so the browser
+// cycles / ⇄ /app ⇄ /auth and settles on /auth/login ("blank page + refresh
+// loop", Rob, 2026-12-12).
+//
+// Fix: /app* routes call this wrapper instead of authenticate.admin. When
+// authenticate.admin throws a redirect for a request that names a `shop` and a
+// USABLE offline session for that shop exists in storage, serve the request
+// with the stored session instead of bouncing. OAuth machinery (respondToOAuth
+// Requests, /auth/callback, afterAuth hook) is untouched, and nothing is
+// enabled for embedding. Revisit at M3: session tokens replace this cookie
+// dance when the embedded strategy returns.
+//
+// "Usable" ≠ SDK isActive(): scope parity is deliberately NOT required. The
+// granted scopes can lag the configured ones (e.g. session captured before a
+// scope was added, commit d50f9bc) and the SDK then bounces forever between
+// consent and consent-retention. Expiry + access token remain mandatory; scope
+// drift surfaces via the dashboard bootstrap banner instead of a redirect.
+export async function usableOfflineSession(shopInput: string) {
+  const shop = shopInput.trim().toLowerCase();
+  const offline = await sessionStorage.loadSession(`offline_${shop}`);
+  if (!offline || offline.isExpired() || !offline.accessToken) return null;
+  if (!offline.isActive(APP_SCOPES)) {
+    console.log(
+      `[standalone-auth] ${shop}: granted scopes "${offline.scope}" lag configured "${APP_SCOPES.join(",")}" — tolerating (loop-breaker, M2.4)`,
+    );
+  }
+  return offline;
+}
+
+export async function authenticateStandaloneAdmin(request: Request) {
+  if (process.env.MM_EMBEDDED === "1") {
+    return authenticate.admin(request);
+  }
+  const shop = new URL(request.url).searchParams
+    .get("shop")
+    ?.trim()
+    .toLowerCase();
+
+  try {
+    return await authenticate.admin(request);
+  } catch (thrown) {
+    if (
+      thrown instanceof Response &&
+      thrown.status >= 300 &&
+      thrown.status < 400 &&
+      shop
+    ) {
+      const offline = await usableOfflineSession(shop);
+      if (offline) {
+        console.log(
+          `[standalone-auth] ${shop}: no usable session cookie but an active offline session exists in storage — rendering directly (loop-breaker)`,
+        );
+        // Narrow cast: /app* routes only consume `session` from the context.
+        return { session: offline } as Awaited<
+          ReturnType<typeof authenticate.admin>
+        >;
+      }
+    }
+    throw thrown;
+  }
+}

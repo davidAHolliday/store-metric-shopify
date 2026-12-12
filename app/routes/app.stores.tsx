@@ -17,7 +17,7 @@ import {
 import { useState } from "react";
 import { TitleBar } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-remix/server";
-import { authenticate } from "../shopify.server";
+import { authenticateStandaloneAdmin } from "../shopify.server";
 import prisma from "../db.server";
 import { listStores, purgeStoreData } from "../lib/ingest.server";
 import { formatRelative } from "../lib/format";
@@ -25,7 +25,7 @@ import { formatRelative } from "../lib/format";
 const MYSHOP_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { session } = await authenticateStandaloneAdmin(request);
   const stores = await listStores();
   return json({
     currentShop: session.shop,
@@ -41,7 +41,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { session } = await authenticateStandaloneAdmin(request);
   const form = await request.formData();
   const intent = String(form.get("intent") ?? "");
 

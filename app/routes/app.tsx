@@ -5,12 +5,14 @@ import { AppProvider } from "@shopify/shopify-app-remix/react";
 import { NavMenu } from "@shopify/app-bridge-react";
 import polarisStyles from "@shopify/polaris/build/esm/styles.css?url";
 
-import { authenticate } from "../shopify.server";
+import { authenticateStandaloneAdmin } from "../shopify.server";
 
 export const links = () => [{ rel: "stylesheet", href: polarisStyles }];
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  await authenticate.admin(request);
+  // M2.4: loop-breaker wrapper — falls back to the stored offline session when
+  // the browser has no usable shopify_app_session cookie (standalone mode).
+  await authenticateStandaloneAdmin(request);
 
   // Standalone (unembedded) mode while the app runs outside the admin iframe:
   // AppProvider's embedded bridge bounces standalone loads back to admin,

@@ -20,7 +20,7 @@ import {
 import { useState } from "react";
 import { TitleBar } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-remix/server";
-import { authenticate, sessionStorage } from "../shopify.server";
+import { authenticateStandaloneAdmin, sessionStorage } from "../shopify.server";
 import prisma from "../db.server";
 import {
   backfillStore,
@@ -56,7 +56,7 @@ const MYSHOP_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
 // ---------------------------------------------------------------------------
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { session } = await authenticateStandaloneAdmin(request);
   const shop = session.shop;
 
   // Bootstrap the CURRENT shop (covers stores installed before M2 shipped):
@@ -174,7 +174,7 @@ function consolidate(storeViews: StoreView[]) {
 // ---------------------------------------------------------------------------
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { session } = await authenticate.admin(request);
+  const { session } = await authenticateStandaloneAdmin(request);
   const form = await request.formData();
   const intent = String(form.get("intent") ?? "");
 
