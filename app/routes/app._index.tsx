@@ -375,9 +375,9 @@ export default function Dashboard() {
                 </Text>
                 <InlineStack gap="200">
                   {(planInfo.historyClamped || planInfo.tagLocked || planInfo.plan === "FREE") && (
-                    <PolarisLink url="/app/billing">See Pro features</PolarisLink>
+                    <PolarisLink url={`/app/billing?shop=${shop}`}>See Pro features</PolarisLink>
                   )}
-                  <PolarisLink url="/app/billing">Plan &amp; billing</PolarisLink>
+                  <PolarisLink url={`/app/billing?shop=${shop}`}>Plan &amp; billing</PolarisLink>
                 </InlineStack>
               </InlineStack>
               <div style={{ marginTop: "8px" }}>
@@ -479,7 +479,7 @@ export default function Dashboard() {
                     Export data
                   </Text>
                   {planInfo?.plan === "FREE" ? (
-                    <PolarisLink url="/app/billing">Included with Pro</PolarisLink>
+                    <PolarisLink url={`/app/billing?shop=${shop}`}>Included with Pro</PolarisLink>
                   ) : null}
                 </InlineStack>
                 <Text as="p" variant="bodySm" tone="subdued">
@@ -501,7 +501,7 @@ export default function Dashboard() {
                       numbers above. Your data keeps accumulating on Free meanwhile.
                     </Text>
                     <div style={{ marginTop: "8px" }}>
-                      <Button url="/app/billing" variant="secondary">
+                      <Button url={`/app/billing?shop=${shop}`} variant="secondary">
                         Compare plans
                       </Button>
                     </div>

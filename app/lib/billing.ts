@@ -84,7 +84,15 @@ export function isPlanName(v: unknown): v is PlanName {
 
 /** Defensive parse — never trust a stored/API plan string. Unknown → FREE. */
 export function planOf(v: unknown): PlanName {
-  return isPlanName(v) ? ((v.toUpperCase() as PlanName) ?? "FREE") : "FREE";
+  const raw = String(v ?? "").toUpperCase();
+  if (isPlanName(raw)) return raw as PlanName;
+  // Tolerant match: hosted-picker entries can decorate the plan name
+  // ("Doc Tech — SCALE monthly", "Pro (14d trial)"). First tier keyword wins,
+  // longest first so SCALE beats... (no overlap, but ordered for clarity).
+  for (const tier of ["SCALE", "PRO"] as PlanName[]) {
+    if (raw.includes(tier)) return tier;
+  }
+  return "FREE";
 }
 
 export function rankPlan(p: PlanName): number {
@@ -342,7 +350,7 @@ export function gateTagFilter(plan: PlanName): PlanGate {
   if (PLANS[plan].caps.tagFilters) return { allowed: true, reason: null };
   return {
     allowed: false,
-    reason: "Tag filters are a Pro feature. Your saved filters are paused, not deleted — upgrading turns them straight back on.",
+    reason: "Tag filtering is included with the Pro plan (also in Scale). Your saved chips are kept — upgrade to Pro or Scale to switch them on.",
   };
 }
 

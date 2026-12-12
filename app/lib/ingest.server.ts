@@ -545,6 +545,9 @@ const WEBHOOK_SUBSCRIPTIONS: ReadonlyArray<{ topic: string; path: string }> = [
   { topic: "orders/create", path: "orders/create" },
   { topic: "orders/updated", path: "orders/update" },
   { topic: "refunds/create", path: "refunds/create" },
+  // NOTE: app/subscriptions/update + GDPR + app lifecycle topics are
+  // PLATFORM-PROVISIONED from shopify.app.toml at version release — manual
+  // REST creation 422s ('Invalid topic'). Runtime list = metric topics only.
   // app/subscriptions/update (M3 billing) is PLATFORM-MANAGED via
   // shopify.app.toml — the REST webhook API rejects it (422 invalid topic,
   // same class as the GDPR topics fix M2.6b), so it must NOT be attempted

@@ -316,7 +316,7 @@ describe("plan gates", () => {
   it("tag filter + CSV gates deny Free with a data-preservation promise", () => {
     const tf = gateTagFilter("FREE");
     expect(tf.allowed).toBe(false);
-    expect(tf.reason).toMatch(/paused, not deleted/);
+    expect(tf.reason).toMatch(/upgrade to Pro or Scale/);
     expect(gateTagFilter("PRO").allowed).toBe(true);
 
     const csv = gateCsvExport("FREE");
