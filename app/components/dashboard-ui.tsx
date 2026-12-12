@@ -58,7 +58,9 @@ export function SummaryCards({
         value={formatMoney(summary.net_revenue, primaryCurrency)}
         hint={
           others.length > 0
-            ? `plus ${others.map(([c, v]) => formatMoney(v, c)).join(", ")} (native currencies, no conversion)`
+            ? `plus ${others.map(([c, v]) => formatMoney(v, c)).join(", ")}` +
+              ` — stores sell in their own currency, so totals are grouped by currency and never mixed or converted. ` +
+              `${primaryCurrency} leads here because it holds the largest filtered total; the lead can shift when filters change.`
             : undefined
         }
         emphasis
