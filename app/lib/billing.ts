@@ -196,12 +196,14 @@ export function reduceBillingEvent(
 ): SubscriptionSnapshot | null {
   switch (ev.type) {
     case "checkout_opened": {
+      // Entitlement governance does NOT move until approval: keep the CURRENT
+      // plan (FREE when no previous subscription) and only mark the checkout
+      // pending. The requested plan is remembered by the confirmationUrl hop.
       const base: SubscriptionSnapshot = prev
         ? { ...prev }
         : { ...EMPTY_FREE_SNAPSHOT };
       return {
         ...base,
-        plan: planOf(ev.plan),
         status: "PENDING",
         appSubscriptionId: ev.appSubscriptionId ?? base.appSubscriptionId,
         // Previous trial/period boundaries are irrelevant to a fresh checkout.
@@ -382,6 +384,28 @@ export interface SessionIdentity {
   shop: string;
   /** Shopify user id of whoever authorized (BigInt serialises to string). */
   userId?: string | number | bigint | null;
+}
+
+/**
+ * Pull the authorizing user's Shopify id out of a Remix/Shopify SDK session
+ * WITHOUT trusting its (version-variable) typings: offline sessions sometimes
+ * expose `userId`, online ones carry `onlineAccessInfo.associated_user_id`.
+ * Returns null when neither exists (e.g. login-form sessions) — callers then
+ * fall back to the shop-anchored partition.
+ */
+export function userIdFromRemixSession(
+  session: unknown,
+): string | null {
+  const s = (session ?? {}) as {
+    userId?: unknown;
+    onlineAccessInfo?: { associated_user_id?: unknown } | null;
+  };
+  const norm = (v: unknown): string | null => {
+    if (v === null || v === undefined) return null;
+    const str = typeof v === "bigint" ? String(v) : String(v).trim();
+    return str.length > 0 && str !== "0" ? str : null;
+  };
+  return norm(s.userId) ?? norm(s.onlineAccessInfo?.associated_user_id);
 }
 
 /**

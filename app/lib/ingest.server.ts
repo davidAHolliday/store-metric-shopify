@@ -200,17 +200,26 @@ export async function fetchOrdersPages(
 }
 
 // ---------- store registry --------------------------------------------------
+//
+// M3 PARTITIONING: ensureStore/listStores accept the merchant-org partition
+// key (see ./billing.ts orgIdFor). Store rows are created WITH an org when the
+// acting session knows it (backfill/connect flows); webhook-driven creation
+// without org context keeps the shop-anchored fallback (visible only to that
+// shop's own sessions — never another merchant's).
 
-export async function ensureStore(shop: string) {
+export async function ensureStore(shop: string, merchantOrgId = "") {
   return prisma.store.upsert({
     where: { shop },
-    create: { shop },
+    create: { shop, merchantOrgId },
     update: {},
   });
 }
 
-export async function listStores() {
-  return prisma.store.findMany({ orderBy: { createdAt: "asc" } });
+export async function listStores(merchantOrgId?: string) {
+  return prisma.store.findMany({
+    where: merchantOrgId ? { merchantOrgId } : undefined,
+    orderBy: { createdAt: "asc" },
+  });
 }
 
 export async function purgeStoreData(where: { shop?: string; id?: number }) {
@@ -222,6 +231,20 @@ export async function purgeStoreData(where: { shop?: string; id?: number }) {
   await prisma.refundFact.deleteMany({ where: { storeId: store.id } });
   await prisma.orderFact.deleteMany({ where: { storeId: store.id } });
   await prisma.store.delete({ where: { id: store.id } });
+}
+
+/**
+ * JUBILEE TRAP GUARD (spec §Quality gates: "no charge after uninstall").
+ * The single cleanup invoked by app/uninstalled: cancels/forgets the billing
+ * subscription, purges EVERY metric dataset + view settings for the shop.
+ * Idempotent — repeated/late webhooks are no-ops. The remote subscription
+ * itself is terminated by Shopify at uninstall; our duty is to never bill
+ * against or keep local state afterwards, which this guarantees.
+ */
+export async function purgeAllDataForUninstall(shop: string) {
+  await purgeStoreData({ shop });
+  await prisma.viewSetting.deleteMany({ where: { shop } });
+  await prisma.subscription.deleteMany({ where: { shop } });
 }
 
 // ---------- ingestion -------------------------------------------------------
@@ -390,9 +413,9 @@ export async function recordWebhookReceipt(webhookId: string, topic: string) {
 export async function backfillStore(
   shop: string,
   accessToken: string,
-  opts: { days?: number } = {},
+  opts: { days?: number; merchantOrgId?: string } = {},
 ): Promise<{ orders: number }> {
-  const store = await ensureStore(shop);
+  const store = await ensureStore(shop, opts.merchantOrgId ?? "");
   const since = new Date(Date.now() - (opts.days ?? RECONCILE_WINDOW_DAYS) * 86400_000);
   const orders = await fetchOrdersPages(shop, accessToken, since.toISOString());
   let ingested = 0;
@@ -522,6 +545,8 @@ const WEBHOOK_SUBSCRIPTIONS: ReadonlyArray<{ topic: string; path: string }> = [
   { topic: "orders/create", path: "orders/create" },
   { topic: "orders/updated", path: "orders/update" },
   { topic: "refunds/create", path: "refunds/create" },
+  // M3 billing: plan-state self-healing webhook (REST-created, unlike GDPR).
+  { topic: "app/subscriptions/update", path: "app/subscriptions/update" },
   // GDPR topics (customers/data_request, customers/redact, shop/redact) are
   // PLATFORM-MANAGED via shopify.app.toml — Shopify provisions them at install
   // and the REST webhook API rejects manual creation (404 'topic not found'),

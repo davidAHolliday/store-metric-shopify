@@ -24,6 +24,12 @@ api_version = "2026-10"
   uri = "/webhooks/app/uninstalled"
   topics = ["app/uninstalled"]
 
+  # M3 billing: plan state sync (local mirror + webhook as source of truth)
+  # Handled by: /app/routes/webhooks.app.subscriptions.update.tsx
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/subscriptions/update"
+  topics = ["app/subscriptions/update"]
+
   # Handled by: /app/routes/webhooks.app.scopes_update.tsx
   [[webhooks.subscriptions]]
   topics = ["app/scopes_update"]

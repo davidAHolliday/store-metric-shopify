@@ -23,6 +23,7 @@ import {
   planOf,
   reduceBillingEvent,
   storeVisibleTo,
+  userIdFromRemixSession,
   type BillingEvent,
   type PlanName,
   type SubscriptionSnapshot,
@@ -138,7 +139,7 @@ export async function applyBillingEvent(shop: string, ev: BillingEvent): Promise
       appSubscriptionId: next.appSubscriptionId,
       trialEndsAt: next.trialEndsAt ? new Date(next.trialEndsAt) : null,
       currentPeriodEnd: next.currentPeriodEnd ? new Date(next.currentPeriodEnd) : null,
-      confirmationUrl: ev.type === "checkout_opened" ? (ev as { confirmationUrl?: string }).confirmationUrl ?? null : null,
+      confirmationUrl: ev.type === "checkout_opened" ? ev.confirmationUrl ?? null : null,
     },
     update: {
       plan: next.plan,
@@ -146,7 +147,7 @@ export async function applyBillingEvent(shop: string, ev: BillingEvent): Promise
       appSubscriptionId: next.appSubscriptionId,
       trialEndsAt: next.trialEndsAt ? new Date(next.trialEndsAt) : null,
       currentPeriodEnd: next.currentPeriodEnd ? new Date(next.currentPeriodEnd) : null,
-      ...(ev.type === "checkout_opened" ? { confirmationUrl: (ev as { confirmationUrl?: string }).confirmationUrl ?? null } : {}),
+      ...(ev.type === "checkout_opened" ? { confirmationUrl: ev.confirmationUrl ?? null } : {}),
     },
   });
   return next;
@@ -179,7 +180,7 @@ const SUB_CREATE_MUTATION = `
         plan: {
           appRecurringPricingDetails: {
             price: { amount: $price, currencyCode: USD }
-            interval: MONTHLY
+            interval: EVERY_30_DAYS
           }
         }
       }]
@@ -230,7 +231,7 @@ export async function requestPlanChange(
     appSubscriptionId: result.appSubscription?.id ?? null,
     at: new Date().toISOString(),
     confirmationUrl: result.confirmationUrl,
-  } as BillingEvent);
+  });
 
   return {
     confirmationUrl: result.confirmationUrl,
@@ -405,17 +406,15 @@ export async function handleSubscriptionUpdateWebhook(
 // ---------------------------------------------------------------------------
 
 /**
- * Minimal identity surface we rely on from a Remix/Shopify session.
- * (Declared locally because the SDK's `Session` class typing omits userId,
- * while real offline sessions DO carry it once minted through OAuth.)
+ * Minimal identity surface: anything with a shop (real Remix sessions qualify;
+ * their user id is extracted defensively via userIdFromRemixSession).
  */
 export interface AdminSessionLike {
   shop: string;
-  userId?: bigint | number | string | null;
 }
 
 export function orgIdForSession(session: AdminSessionLike): string {
-  return orgIdFor({ shop: session.shop, userId: session.userId });
+  return orgIdFor({ shop: session.shop, userId: userIdFromRemixSession(session) });
 }
 
 /**

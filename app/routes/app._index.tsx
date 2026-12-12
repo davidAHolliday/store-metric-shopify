@@ -25,11 +25,22 @@ import prisma from "../db.server";
 import {
   backfillStore,
   ensureWebhooks,
-  listStores,
   reconcileIfStale,
   reconcileStore,
   RestError,
 } from "../lib/ingest.server";
+import {
+  clampHistoryWindow,
+  gateConnectStore,
+  gateTagFilter,
+  PLANS,
+} from "../lib/billing";
+import {
+  countScopedStores,
+  effectivePlanForShop,
+  listScopedStores,
+  orgIdForSession,
+} from "../lib/billing.server";
 import {
   dailyBreakdown,
   summarize,
@@ -59,10 +70,14 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticateStandaloneAdmin(request);
   const shop = session.shop;
 
+  // ---- M3 plan state (local row; webhook/self-heal synced) ------------------
+  const plan = await effectivePlanForShop(shop);
+  const caps = PLANS[plan].caps;
+
   // Bootstrap the CURRENT shop (covers stores installed before M2 shipped):
   // register webhooks at today's app URL, backfill facts when empty, and run a
   // lazy "nightly" reconciliation when stale. Failure degrades to a designed
-  // banner — never a crashed route.
+  // banner — never a crashed route. New rows join THIS session's partition.
   const bootstrapErrors: string[] = [];
   if (session.accessToken) {
     try {
@@ -73,10 +88,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     try {
       const mine = await prisma.store.findUnique({ where: { shop } });
       if (!mine) {
-        await backfillStore(shop, session.accessToken);
+        await backfillStore(shop, session.accessToken, { merchantOrgId: orgOf(session) });
       } else {
         const factCount = await prisma.orderFact.count({ where: { storeId: mine.id } });
-        if (factCount === 0) await backfillStore(shop, session.accessToken);
+        if (factCount === 0) await backfillStore(shop, session.accessToken, { merchantOrgId: orgOf(session) });
         else await reconcileIfStale(shop, session.accessToken);
       }
     } catch (err) {
@@ -88,7 +103,23 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     );
   }
 
-  const [stores, view] = await Promise.all([listStores(), loadViewSetting(shop, VIEW_NAME)]);
+  // M3 PARTITION: only this merchant-org's stores (plus the viewing shop
+  // itself) are ever read. Two merchants never see each other's rows.
+  const [stores, viewRaw] = await Promise.all([
+    listScopedStores(session),
+    loadViewSetting(shop, VIEW_NAME),
+  ]);
+
+  // Plan-aware view resolution:
+  //  - Free history clamp: older-than-N-days data is HIDDEN with an honest
+  //    notice (never deleted — upgrading reveals it again untouched).
+  //  - Tag filters are Pro: on Free they pause (config preserved) and we tell
+  //    the merchant exactly that.
+  const windowClamp = clampHistoryWindow(viewRaw.start, viewRaw.end, plan, new Date().toISOString());
+  const tagGate = gateTagFilter(plan);
+  const view: ViewPayload = tagGate.allowed
+    ? { ...viewRaw, start: windowClamp.start, end: windowClamp.end }
+    : { ...viewRaw, start: windowClamp.start, end: windowClamp.end, tagsInclude: [], tagsExclude: [] };
 
   const storeViews: StoreView[] = [];
   let computeError: string | null = null;
@@ -138,12 +169,25 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     consolidated,
     bootstrapErrors,
     computeError,
+    planInfo: {
+      plan,
+      planLabel: PLANS[plan].label,
+      maxStores: caps.maxStores,
+      connectedStores: stores.length,
+      historyClamped: windowClamp.clamped,
+      historyDays: caps.historyDays,
+      tagLocked: !tagGate.allowed,
+      tagLockReason: tagGate.reason,
+    },
   });
 };
 
 function appUrl(): string {
   return process.env.SHOPIFY_APP_URL || "http://localhost:6833";
 }
+
+/** Session → merchant-org partition key (delegates to the shared resolver). */
+const orgOf = orgIdForSession;
 
 function friendly(err: unknown): string {
   if (err instanceof RestError && err.status === 401) {
@@ -230,10 +274,20 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         message: "Enter the store’s *.myshopify.com address, e.g. your-store.myshopify.com.",
       });
     }
-    // Reserve the row so the dashboard lists it (pending) before install lands.
+
+    // M3 plan gate: cap enforced on NEW connections only — existing stores and
+    // their data stay untouched even after a downgrade (fair grace).
+    const connected = await countScopedStores(session);
+    const gate = gateConnectStore(connected, await effectivePlanForShop(session.shop));
+    if (!gate.allowed) {
+      return json({ ok: false, message: gate.reason });
+    }
+
+    // Reserve the row INSIDE this merchant's partition so the dashboard lists
+    // it (pending) before install lands.
     await prisma.store.upsert({
       where: { shop: domain },
-      create: { shop: domain, displayName: "(pending install)" },
+      create: { shop: domain, displayName: "(pending install)", merchantOrgId: orgOf(session) },
       update: {},
     });
     const slug = encodeURIComponent(domain.replace(/\.myshopify\.com$/, ""));
@@ -258,7 +312,7 @@ interface ConnectResult {
 }
 
 export default function Dashboard() {
-  const { shop, view, storeViews, consolidated, bootstrapErrors, computeError } =
+  const { shop, view, storeViews, consolidated, bootstrapErrors, computeError, planInfo } =
     useLoaderData<typeof loader>();
   const navigation = useNavigation();
   const settingsFetcher = useFetcher<{ ok: boolean }>();
@@ -304,6 +358,38 @@ export default function Dashboard() {
               <p>{computeError}</p>
               <p>Press Recalculate on a card, or reload in a minute.</p>
             </Banner>
+          </Layout.Section>
+        ) : null}
+
+        {planInfo ? (
+          <Layout.Section>
+            <Card padding="300">
+              <InlineStack align="space-between" blockAlign="center" wrap>
+                <Text as="p" variant="bodySm">
+                  {`${planInfo.planLabel} plan · ${storeViews.length}/${planInfo.maxStores} connected stores`}
+                </Text>
+                <InlineStack gap="200">
+                  {(planInfo.historyClamped || planInfo.tagLocked || planInfo.plan === "FREE") && (
+                    <PolarisLink url="/app/billing">See Pro features</PolarisLink>
+                  )}
+                  <PolarisLink url="/app/billing">Plan &amp; billing</PolarisLink>
+                </InlineStack>
+              </InlineStack>
+              <div style={{ marginTop: "8px" }}>
+                <InlineStack gap="300" wrap>
+                  {planInfo.historyClamped ? (
+                    <Text as="span" variant="bodySm" tone="subdued">
+                      {`Showing the last ${planInfo.historyDays} days on Free — older history is preserved and reappears instantly on Pro.`}
+                    </Text>
+                  ) : null}
+                  {planInfo.tagLocked ? (
+                    <Text as="span" variant="bodySm" tone="subdued">
+                      {planInfo.tagLockReason}
+                    </Text>
+                  ) : null}
+                </InlineStack>
+              </div>
+            </Card>
           </Layout.Section>
         ) : null}
 
@@ -380,6 +466,45 @@ export default function Dashboard() {
                 </Card>
               </Layout.Section>
             ))}
+
+            <Layout.Section>
+              <Card>
+                <InlineStack align="space-between" blockAlign="center" wrap>
+                  <Text as="h3" variant="headingMd">
+                    Export data
+                  </Text>
+                  {planInfo?.plan === "FREE" ? (
+                    <PolarisLink url="/app/billing">Included with Pro</PolarisLink>
+                  ) : null}
+                </InlineStack>
+                <Text as="p" variant="bodySm" tone="subdued">
+                  CSV files respect the date range and tag filters you set above.
+                  {planInfo?.historyClamped
+                    ? ` On Free they span the same ${planInfo.historyDays}-day window shown here.`
+                    : ""}
+                </Text>
+                {planInfo?.plan !== "FREE" ? (
+                  <div style={{ marginTop: "12px" }}>
+                    <InlineStack gap="200" wrap>
+                      <Button url="/app/export/orders">Download orders CSV</Button>
+                      <Button url="/app/export/aggregates">Download daily aggregates CSV</Button>
+                    </InlineStack>
+                  </div>
+                ) : (
+                  <div style={{ marginTop: "12px" }}>
+                    <Text as="p" variant="bodySm">
+                      CSV export is part of Pro — orders and daily aggregates, straight from the
+                      numbers above. Your data keeps accumulating on Free meanwhile.
+                    </Text>
+                    <div style={{ marginTop: "8px" }}>
+                      <Button url="/app/billing" variant="secondary">
+                        Compare plans
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </Card>
+            </Layout.Section>
 
             <Layout.Section>
               <Card>

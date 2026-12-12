@@ -19,14 +19,21 @@ import { TitleBar } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-remix/server";
 import { authenticateStandaloneAdmin } from "../shopify.server";
 import prisma from "../db.server";
-import { listStores, purgeStoreData } from "../lib/ingest.server";
+import { purgeStoreData } from "../lib/ingest.server";
 import { formatRelative } from "../lib/format";
+import { gateConnectStore } from "../lib/billing";
+import {
+  countScopedStores,
+  effectivePlanForShop,
+  listScopedStores,
+  orgIdForSession,
+} from "../lib/billing.server";
 
 const MYSHOP_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticateStandaloneAdmin(request);
-  const stores = await listStores();
+  const stores = await listScopedStores(session);
   return json({
     currentShop: session.shop,
     stores: stores.map((s) => ({
@@ -53,9 +60,21 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         message: "Enter the store’s *.myshopify.com address, e.g. your-store.myshopify.com.",
       });
     }
+
+    // M3 plan gate (new connections only — existing stores/grace unaffected).
+    const connected = await countScopedStores(session);
+    const gate = gateConnectStore(connected, await effectivePlanForShop(session.shop));
+    if (!gate.allowed) {
+      return json({ ok: false, message: gate.reason });
+    }
+
     await prisma.store.upsert({
       where: { shop: domain },
-      create: { shop: domain, displayName: "(pending install)" },
+      create: {
+        shop: domain,
+        displayName: "(pending install)",
+        merchantOrgId: orgIdForSession(session),
+      },
       update: {},
     });
     const slug = encodeURIComponent(domain.replace(/\.myshopify\.com$/, ""));

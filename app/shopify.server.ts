@@ -8,6 +8,13 @@ import {
 import { PrismaSessionStorage } from "@shopify/shopify-app-session-storage-prisma";
 import prisma from "./db.server";
 import { backfillStore } from "./lib/ingest.server";
+import { orgIdFor, userIdFromRemixSession } from "./lib/billing";
+
+/** Session → merchant-org partition key (M3; pure resolver in lib/billing). */
+function orgIdForSessionLike(session: unknown) {
+  const shop = (session as { shop?: string } | null)?.shop ?? "";
+  return orgIdFor({ shop, userId: userIdFromRemixSession(session) });
+}
 
 // Secrets are NEVER hardcoded here:
 //   SHOPIFY_MM_CLIENT_ID  — Partner app client id
@@ -64,7 +71,9 @@ const shopify = shopifyApp({
     afterAuth: async ({ session }) => {
       try {
         await shopify.registerWebhooks({ session });
-        const bf = await backfillStore(session.shop, session.accessToken!);
+        const bf = await backfillStore(session.shop, session.accessToken!, {
+          merchantOrgId: orgIdForSessionLike(session),
+        });
         console.log(
           `[afterAuth] ${session.shop}: webhooks registered (sdk) + backfilled ${bf.orders} orders`,
         );
