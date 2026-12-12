@@ -233,7 +233,14 @@ export default function Stores() {
           </Card>
         </Layout.Section>
       </Layout>
-      <PageActions secondaryActions={[{ content: "Back to dashboard", url: "/app" }]} />
+      <PageActions
+        secondaryActions={[
+          {
+            content: "Back to dashboard",
+            url: `/app?shop=${encodeURIComponent(currentShop)}&returned=1`,
+          },
+        ]}
+      />
     </Page>
   );
 }
