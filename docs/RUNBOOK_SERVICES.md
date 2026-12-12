@@ -126,6 +126,28 @@ From: `MM_DIGEST_FROM` or default `digest@updates.multistore-metrics.app`
 
 ## 5. Failure playbook
 
+Local (non-root, dev box) restart helper — used throughout M4:
+
+```bash
+bash scripts/restart_local.sh          # build + restart :6833 with .env
+bash scripts/restart_local.sh --nobuild
+python3 scripts/perf_dashboard.py --runs 12   # p50/p95 of the dashboard loader
+```
+
+Operational gotchas learned while profiling (M4.5):
+
+- `remix-serve` does NOT read `.env`. Manual launches MUST load it:
+  `node --env-file=.env node_modules/@remix-run/serve/dist/cli.js ./build/server/index.js`
+  (the systemd unit's `EnvironmentFile=` already covers the service path).
+  Without Shopify secrets the app degraded to auth-bounce/heap-runway (OOM).
+- Shopify SDK **rejects non-browser User-Agents with HTTP 410** (`respondToBotRequest`).
+  Headless probes (curl, monitors) MUST send a browser UA or they see phantom
+  410s on perfectly healthy routes.
+- Offline OAuth tokens EXPIRE (`expiringOfflineAccessTokens: true`). A store
+  whose `Session.expires` has passed bounces to `/admin/oauth/authorize` on
+  the loop-breaker's doorstep BY DESIGN — re-open the app from that store's
+  admin to refresh. Don't confuse this with an outage.
+
 | Symptom | First move |
 | --- | --- |
 | :6833 down | `systemctl status multistore-metrics` → `journalctl -u multistore-metrics -n 100` |

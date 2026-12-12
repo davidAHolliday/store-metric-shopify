@@ -64,6 +64,15 @@ import {
 const VIEW_NAME = "dashboard";
 const MYSHOP_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
 
+// M4.5 PERF: webhook-registration verification used to run on EVERY dashboard
+// load (REST GET webhooks.json + create-if-missing ≈ 4+ Admin API roundtrips,
+// dominating loader latency). Registration status rarely changes between
+// loads, so verify at most once per process per WEBHOOK_CHECK_INTERVAL; the
+// timestamp is cleared on error so the next load retries, and a fresh process
+// always verifies once (covers deploys/reboots where appUrl may have moved).
+const webhookCheckedAt = new Map<string, number>();
+const WEBHOOK_CHECK_INTERVAL = 20 * 60_000;
+
 // ---------------------------------------------------------------------------
 // loader
 // ---------------------------------------------------------------------------
@@ -111,8 +120,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const bootstrapErrors: string[] = [];
   if (session.accessToken) {
     try {
-      await ensureWebhooks(shop, session.accessToken, appUrl());
+      const lastCheck = webhookCheckedAt.get(shop) ?? 0;
+      if (Date.now() - lastCheck >= WEBHOOK_CHECK_INTERVAL) {
+        webhookCheckedAt.set(shop, Date.now()); // reserve slot first: parallel loads must not herd
+        await ensureWebhooks(shop, session.accessToken, appUrl());
+      }
     } catch (err) {
+      webhookCheckedAt.delete(shop); // failed check retries on the NEXT load
       bootstrapErrors.push(friendly(err));
     }
     try {
@@ -133,7 +147,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     );
   }
 
-  // M3 PARTITION: only this merchant-org's stores (plus the viewing shop
+  // M4 PARTITION: only this merchant-org's stores (plus the viewing shop
   // itself) are ever read. Two merchants never see each other's rows.
   const [stores, viewRaw] = await Promise.all([
     listScopedStores(session),
@@ -151,12 +165,36 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     ? { ...viewRaw, start: windowClamp.start, end: windowClamp.end }
     : { ...viewRaw, start: windowClamp.start, end: windowClamp.end, tagsInclude: [], tagsExclude: [] };
 
+  // M4.5 PERF: per-store rows now fetch ONLY the view window (placedAt is
+  // indexed [storeId, placedAt]) with slim column selects, and all stores
+  // query in PARALLEL. Results are identical to the previous full-table
+  // scan + JS filter: summarize()/dailyBreakdown() apply the same
+  // [start,end) window and tag filter internally, so rows outside the
+  // window were discarded downstream anyway.
   const storeViews: StoreView[] = [];
   let computeError: string | null = null;
   try {
-    for (const store of stores) {
-      const factRows = await prisma.orderFact.findMany({ where: { storeId: store.id } });
-      const refundRows = await prisma.refundFact.findMany({ where: { storeId: store.id } });
+    storeViews.push(...(await Promise.all(
+      stores.map(async (store) => {
+      const [factRows, refundRows] = await Promise.all([
+        prisma.orderFact.findMany({
+          where: { storeId: store.id, placedAt: { gte: view.start, lt: view.end } },
+          select: {
+            shopifyOrderId: true,
+            placedAt: true,
+            grossRevenue: true,
+            refundedAmount: true,
+            units: true,
+            currency: true,
+            tags: true,
+            cancelled: true,
+          },
+        }),
+        prisma.refundFact.findMany({
+          where: { storeId: store.id },
+          select: { shopifyOrderId: true, refundId: true, amount: true },
+        }),
+      ]);
       const facts = factRows.map<FactLike>((r) => ({
         shopifyOrderId: r.shopifyOrderId,
         placedAt: r.placedAt,
@@ -173,7 +211,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         amount: r.amount,
       }));
       const tagFilter = { include: view.tagsInclude, exclude: view.tagsExclude };
-      storeViews.push({
+      return {
         id: store.id,
         shop: store.shop,
         summary: summarize(facts, refunds, tagFilter, view.start, view.end),
@@ -182,8 +220,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         lastReconciledAt: store.lastReconciledAt?.toISOString() ?? null,
         driftFlag: store.driftFlag,
         driftDetail: store.driftDetail,
-      });
-    }
+      } satisfies StoreView;
+      }),
+    )));
   } catch (err) {
     computeError = friendly(err);
   }
