@@ -38,6 +38,7 @@ import {
 import {
   countScopedStores,
   effectivePlanForShop,
+  syncSubscriptionFromShopify,
   listScopedStores,
   orgIdForSession,
 } from "../lib/billing.server";
@@ -72,6 +73,20 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const shop = session.shop;
 
   // ---- M3 plan state (local row; webhook/self-heal synced) ------------------
+  // M3.9: if the mirror is missing or stale (>10 min), self-heal from Shopify
+  // right here — plan changes made via the hosted picker (or on ANOTHER store's
+  // billing page) become visible on dashboard arrival, no pilgrimage required.
+  // Webhook remains the fast path; this is the opportunistic backstop.
+  try {
+    const row = await prisma.subscription.findUnique({ where: { shop } });
+    const stale =
+      !row || Date.now() - row.updatedAt.getTime() > 10 * 60_000;
+    if (stale && session.accessToken) {
+      await syncSubscriptionFromShopify(shop, session.accessToken);
+    }
+  } catch {
+    /* billing sync failure must never block the dashboard */
+  }
   const plan = await effectivePlanForShop(shop);
   const caps = PLANS[plan].caps;
 
