@@ -54,6 +54,7 @@ export interface BucketTotals extends Record<Metric, number> {}
 export interface Summary extends BucketTotals {
   /** Revenue keyed by currency (shop-native; no FX conversion per spec non-goal). */
   netRevenueByCurrency: Record<string, number>;
+  grossRevenueByCurrency: Record<string, number>;
 }
 
 const EMPTY_TAG_FILTER: TagFilter = { include: [], exclude: [] };
@@ -120,6 +121,7 @@ interface Contribution {
   netRevenue: number;
   currency: string;
   netRevenueNative: number;
+  grossRevenueNative: number;
 }
 
 export function contributionOf(
@@ -142,6 +144,7 @@ export function contributionOf(
     netRevenue: netRevenueOf(fact, opts.refundTotalForOrder),
     currency: fact.currency,
     netRevenueNative: netRevenueOf(fact, opts.refundTotalForOrder),
+    grossRevenueNative: fact.grossRevenue,
   };
 }
 
@@ -186,6 +189,7 @@ export function summarize(
 ): Summary {
   const totals: BucketTotals = { orders: 0, units: 0, gross_revenue: 0, net_revenue: 0 };
   const byCurrency: Record<string, number> = {};
+  const grossByCurrency: Record<string, number> = {};
   const refundTotals = refundTotalsByOrder(refunds);
 
   for (const fact of facts) {
@@ -201,9 +205,10 @@ export function summarize(
     totals.gross_revenue = roundMoney(totals.gross_revenue + c.grossRevenue);
     totals.net_revenue = roundMoney(totals.net_revenue + c.netRevenue);
     byCurrency[c.currency] = roundMoney((byCurrency[c.currency] ?? 0) + c.netRevenueNative);
+    grossByCurrency[c.currency] = roundMoney((grossByCurrency[c.currency] ?? 0) + c.grossRevenueNative);
   }
 
-  return { ...totals, netRevenueByCurrency: byCurrency };
+  return { ...totals, netRevenueByCurrency: byCurrency, grossRevenueByCurrency: grossByCurrency };
 }
 
 /**

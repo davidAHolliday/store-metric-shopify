@@ -48,9 +48,12 @@ export function SummaryCards({
   summary: import("../lib/aggregation").Summary;
   primaryCurrency: string;
 }) {
-  const others = Object.entries(summary.netRevenueByCurrency).filter(
-    ([cur]) => cur !== primaryCurrency,
-  );
+  const others = Object.entries(summary.netRevenueByCurrency)
+    .filter(([cur]) => cur !== primaryCurrency)
+    .sort((a, b) => b[1] - a[1]);
+  const othersGross = Object.entries(summary.grossRevenueByCurrency ?? {})
+    .filter(([cur]) => cur !== primaryCurrency)
+    .sort((a, b) => b[1] - a[1]);
   return (
     <InlineStack gap="400" blockAlign="stretch" wrap>
       <MiniStat
@@ -65,7 +68,16 @@ export function SummaryCards({
         }
         emphasis
       />
-      <MiniStat label="Gross sales" value={formatMoney(summary.gross_revenue, primaryCurrency)} />
+      <MiniStat
+        label="Gross sales"
+        value={formatMoney(summary.gross_revenue, primaryCurrency)}
+        hint={
+          othersGross.length > 0
+            ? `plus ${othersGross.map(([c, v]) => formatMoney(v, c)).join(", ")}` +
+              ` — grouped by sale currency, never mixed or converted`
+            : undefined
+        }
+      />
       <MiniStat label="Orders" value={formatInt(summary.orders)} />
       <MiniStat label="Units" value={formatInt(summary.units)} />
     </InlineStack>

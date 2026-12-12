@@ -201,16 +201,20 @@ function friendly(err: unknown): string {
 function consolidate(storeViews: StoreView[]) {
   const acc = { orders: 0, units: 0, gross_revenue: 0, net_revenue: 0 };
   const byCurrency: Record<string, number> = {};
+  const grossByCurrency: Record<string, number> = {};
   for (const sv of storeViews) {
     acc.orders += sv.summary.orders;
     acc.units += sv.summary.units;
     acc.gross_revenue = +(acc.gross_revenue + sv.summary.gross_revenue).toFixed(2);
+    for (const [cur, amt] of Object.entries(sv.summary.grossRevenueByCurrency ?? {})) {
+      grossByCurrency[cur] = +((grossByCurrency[cur] ?? 0) + amt).toFixed(2);
+    }
     acc.net_revenue = +(acc.net_revenue + sv.summary.net_revenue).toFixed(2);
     for (const [cur, amt] of Object.entries(sv.summary.netRevenueByCurrency)) {
       byCurrency[cur] = +((byCurrency[cur] ?? 0) + amt).toFixed(2);
     }
   }
-  return { ...acc, netRevenueByCurrency: byCurrency };
+  return { ...acc, netRevenueByCurrency: byCurrency, grossRevenueByCurrency: grossByCurrency };
 }
 
 // ---------------------------------------------------------------------------
