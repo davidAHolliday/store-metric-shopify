@@ -597,7 +597,9 @@ export default function Dashboard() {
           <Card padding="300">
             <Text as="p" variant="bodySm" tone="subdued">
               Signed in for {shop}. Questions? App support replies within 48 h — use “Get support”
-              on the app’s listing page.
+              on the app’s listing page.{" "}
+              <a href="/privacy" target="_blank" rel="noreferrer">Privacy</a>{" · "}
+              <a href="/terms" target="_blank" rel="noreferrer">Terms</a>
             </Text>
           </Card>
         </Layout.Section>

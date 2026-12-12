@@ -303,7 +303,9 @@ export default function Billing() {
           <Card padding="300">
             <Text as="p" variant="bodySm" tone="subdued">
               Questions before you change plans? App support replies within 48 h — “Get support” on
-              the app listing page.
+              the app listing page. See also{" "}
+              <a href="/privacy" target="_blank" rel="noreferrer">Privacy Policy</a> and{" "}
+              <a href="/terms" target="_blank" rel="noreferrer">Terms of Service</a>.
             </Text>
           </Card>
         </Layout.Section>
