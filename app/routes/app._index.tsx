@@ -78,10 +78,14 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   // billing page) become visible on dashboard arrival, no pilgrimage required.
   // Webhook remains the fast path; this is the opportunistic backstop.
   try {
+    const urlObj = new URL(request.url);
+    const returnedFromApproval = urlObj.searchParams.get("returned") === "1";
     const row = await prisma.subscription.findUnique({ where: { shop } });
-    const stale =
-      !row || Date.now() - row.updatedAt.getTime() > 10 * 60_000;
-    if (stale && session.accessToken) {
+    const stale = !row || Date.now() - row.updatedAt.getTime() > 10 * 60_000;
+    // M3.10: approval returns reconcile IMMEDIATELY (bypass freshness gate) —
+    // the hosted picker just changed server truth; a fresh local row may still
+    // read "FREE" for 10 minutes otherwise (observed by Rob 2026-12-12).
+    if ((stale || returnedFromApproval) && session.accessToken) {
       await syncSubscriptionFromShopify(shop, session.accessToken);
     }
   } catch {
@@ -440,7 +444,7 @@ export default function Dashboard() {
                   <Text as="h2" variant="headingLg">
                     All stores consolidated
                   </Text>
-                  <PolarisLink url="/app/stores">{`Manage stores (${storeViews.length})`}</PolarisLink>
+                  <PolarisLink url={`/app/stores?shop=${shop}`}>{`Manage stores (${storeViews.length})`}</PolarisLink>
                 </InlineStack>
                 <div style={{ marginTop: "12px" }}>
                   {consolidated && consolidated.orders === 0 && consolidated.units === 0 ? (

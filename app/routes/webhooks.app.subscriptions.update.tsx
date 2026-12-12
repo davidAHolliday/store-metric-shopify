@@ -31,9 +31,14 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       next ? `${next.plan}/${next.status}` : "unchanged (unrecognized payload)",
     );
   } catch (err) {
-    // Log, don't crash: Shopify retries on 5xx; a malformed payload should
-    // still be acknowledged so the queue drains.
-    console.error(`[billing-webhook] ${shop}: reduction failed:`, err);
+    // M3.10d (external review): transient failures MUST return 5xx so Shopify
+    // retries — swallowing them strands the local plan row (observed: plan
+    // approval never reflected). Malformed payloads still throw above.
+    console.error(`[billing-webhook] ${shop}: reduction failed (retriable):`, err);
+    return new Response(JSON.stringify({ ok: false, retriable: true }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" },
+    });
   }
 
   return json({ ok: true });

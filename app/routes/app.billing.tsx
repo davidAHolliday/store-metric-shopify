@@ -167,6 +167,7 @@ interface BillingData {
 
 export default function Billing() {
   const data = useLoaderData<BillingData>();
+  const shop = data.shop;
   const navigate = useNavigate();
 
   // Shopify's plan page lives in the admin, outside this app's frame.
@@ -308,7 +309,14 @@ export default function Billing() {
         </Layout.Section>
       </Layout>
 
-      <PageActions secondaryActions={[{ content: "Back to dashboard", url: "/app" }]} />
+      <PageActions
+        secondaryActions={[
+          {
+            content: "Back to dashboard",
+            url: `/app?shop=${encodeURIComponent(shop)}&returned=1`,
+          },
+        ]}
+      />
     </Page>
   );
 }
