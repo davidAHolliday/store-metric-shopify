@@ -151,10 +151,31 @@ export async function authenticateStandaloneAdmin(request: Request) {
   if (process.env.MM_EMBEDDED === "1") {
     return authenticate.admin(request);
   }
-  const shop = new URL(request.url).searchParams
+  const url = new URL(request.url);
+  let shop = url.searchParams
     .get("shop")
     ?.trim()
     .toLowerCase();
+
+  // Bare /app/* links (nav menus, CTAs) carry no shop param. Fall back to the
+  // shop recorded on any active offline session so standalone navigation works
+  // like embedded navigation does (single-store installs always resolve).
+  if (!shop) {
+    const anyActive = await prisma.session.findFirst({
+      where: { isOnline: false, accessToken: { not: "" } },
+      orderBy: { id: "asc" },
+    });
+    if (anyActive?.shop) {
+      shop = anyActive.shop.toLowerCase();
+      const sep = url.search ? "&" : "?";
+      const redirected = new URL(
+        `${url.origin}${url.pathname}?${url.searchParams.toString()}${sep}shop=${shop}`,
+      );
+      return await authenticateStandaloneAdmin(
+        new Request(redirected.toString(), { headers: request.headers }),
+      );
+    }
+  }
 
   try {
     return await authenticate.admin(request);
