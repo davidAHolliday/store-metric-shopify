@@ -103,6 +103,9 @@ model RefundFact {
 
   @@unique([storeId, refundId])
   @@index([storeId, shopifyOrderId])
+  // M4 perf: digest + widget tickers read "refunds arriving in window X"
+  // without a preceding order-side predicate.
+  @@index([storeId, createdAt])
 }
 
 // Persisted rollup keyed exactly as spec: (store_id, hour_bucket, metric).
@@ -139,4 +142,32 @@ model WebhookReceipt {
   id         String   @id
   topic      String
   receivedAt DateTime @default(now())
+}
+
+// ---- M4: Scale features ------------------------------------------------------
+
+// One run per UTC day. The /digest/run route compiles yesterday's per-store
+// numbers, renders HTML, tries a mail transport (Resend → Mailgun → none) and
+// persists the artifact here so cron replays and audits never lose a run.
+model DigestRun {
+  id          Int      @id @default(autoincrement())
+  digestDate  String   @unique // YYYY-MM-DD (UTC day being reported ON)
+  status      String // SENT | RENDER_ONLY | ALREADY_SENT | FAILED
+  transport   String? // resend | mailgun | none
+  recipients  String   @default("") // comma-separated
+  storeCount  Int      @default(0)
+  subject     String   @default("")
+  html        String   @default("")
+  error       String?
+  createdAt   DateTime @default(now())
+}
+
+// Whitelabel config for the public sales ticker /widget/:storeId (Scale).
+// One row per store; absence = sensible defaults (shop name, brand blue).
+model WidgetSetting {
+  id          Int      @id @default(autoincrement())
+  storeId     Int      @unique
+  displayName String // shown as the ticker headline (white-label)
+  themeColor  String   @default("#2e74e9") // hex, applied via inline CSS var
+  updatedAt   DateTime @updatedAt
 }
