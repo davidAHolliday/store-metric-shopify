@@ -1,0 +1,21 @@
+[Unit]
+Description=Cloudflare quick tunnel for MultiStore Metrics (temporary URL)
+# NOTE: this is the STOPGAP transport until the NAMED tunnel lands (see
+# docs/RUNBOOK_SERVICES.md "Named tunnel upgrade"). Every daemon restart picks
+# a NEW *.trycloudflare.com URL; ExecStartPost chases the new URL into the
+# repo config so webhook registration self-heals on next dashboard load.
+After=network-online.target multistore-metrics.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__RUN_USER__
+ExecStart=__CFD_BIN__ tunnel --url http://localhost:6833 --no-autoupdate
+# Chase the freshly-assigned trycloudflare.com URL (up to ~60s) and stamp it
+# into .env + shopify.app.toml so the app advertises/registers the live URL.
+ExecStartPost=__UPDATE_SCRIPT__
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

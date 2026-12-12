@@ -1,0 +1,36 @@
+[Unit]
+Description=MultiStore Metrics (Shopify app, standalone mode, port 6833)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=__REPO_DIR__
+User=__RUN_USER__
+
+# Repo secrets come from .env (Shopify creds, MM_DIGEST_SECRET, mail keys);
+# operational overrides below WIN over .env because systemd applies them last.
+EnvironmentFile=__REPO_DIR__/.env
+Environment=PORT=6833
+Environment=MM_EMBEDDED=0
+Environment=NODE_ENV=production
+
+ExecStart=__NODE_BIN__ node_modules/@remix-run/serve/dist/cli.js ./build/server/index.js
+Restart=always
+RestartSec=5
+
+# Self-heal at boot: apply pending prisma migrations, tolerate failure (next
+# start retries) — migrations folder is the source of truth, no db push.
+ExecStartPre=-__NODE_BIN__ node_modules/prisma/build/index.js migrate deploy
+
+# Logs -> journald is default; ALSO mirror to a plain file Rob can tail fast.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=multistore-metrics
+
+# Reasonable resource ceilings for a tiny VPS (tighten later if needed).
+MemoryHigh=700M
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target
