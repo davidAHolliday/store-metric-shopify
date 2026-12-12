@@ -53,12 +53,14 @@ export default function App() {
           Dashboard
         </Link>
         <Link to={`/app/stores${q}`}>Connected stores</Link>
+        <Link to={`/app/widget${q}`}>Sales widget</Link>
       </NavMenu>
       <NavMenu>
         <Link to={`/app${q}`} rel="home">
           Dashboard
         </Link>
         <Link to={`/app/stores${q}`}>Connected stores</Link>
+        <Link to={`/app/widget${q}`}>Sales widget</Link>
       </NavMenu>
       {/* M3.6: active-context banner — makes cross-store switches visible */}
       <div style={{
