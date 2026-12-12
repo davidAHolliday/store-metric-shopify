@@ -9,7 +9,7 @@ in `docs/listing_copy.md` (paste-ready, char-counted).
 | # | Form field | Value / pointer | Status |
 | --- | --- | --- | --- |
 | 1 | App name | MultiStore Metrics | ✅ (Partner dashboard) |
-| 2 | App URL | `https://diamond-centuries-joel-singh.trycloudflare.com` | ✅ live; see RUNBOOK §3 for named-tunnel upgrade (submission-critical: Shopify reviewer access must survive review-window uptime) |
+| 2 | App URL | `https://zoning-cultural-regards-wage.trycloudflare.com` (CURRENT — M4-ops; rotates on tunnel restart, see RUNBOOK §3) | ✅ live; see RUNBOOK §3 for named-tunnel upgrade (submission-critical: Shopify reviewer access must survive review-window uptime) |
 | 3 | Allowed redirection URL | `<App URL>/auth/callback` | ✅ in `shopify.app.toml` |
 | 4 | App description | `docs/listing_copy.md` → "App details (≤500)" | ✅ |
 | 5 | Tagline | `docs/listing_copy.md` → "App card subtitle" | ✅ |
