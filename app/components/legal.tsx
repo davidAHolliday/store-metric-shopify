@@ -6,7 +6,7 @@
  */
 import type { ReactNode } from "react";
 import { Link } from "@remix-run/react";
-import { Banner, InlineStack, Text } from "@shopify/polaris";
+import { AppProvider as PolarisAppProvider, InlineStack, Text } from "@shopify/polaris";
 
 export const LEGAL_LAST_UPDATED = "December 12, 2026";
 export const SUPPORT_EMAIL = "dochollidaymedia@gmail.com";
@@ -28,7 +28,9 @@ export function LegalShell({
   children: ReactNode;
 }) {
   return (
-    <>
+    // Polaris context so public legal pages can use Polaris components server-side
+    // (the admin-only AppProvider in routes/app.tsx never mounts on public paths).
+    <PolarisAppProvider i18n={[{ Polaris: { Common: { undo: "Undo" } } }]}>
       <style>{STYLE}</style>
       <nav className="mm-legal-nav">
         <InlineStack align="space-between" blockAlign="center">
@@ -57,14 +59,15 @@ export function LegalShell({
               Terms
             </Link>
           </InlineStack>
-          <Banner tone="info" hideIcon={true}>
-            <Text as="span" variant="bodySm">
-              Questions: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
-            </Text>
-          </Banner>
+          <Text as="span" variant="bodySm" tone="subdued">
+            Questions:{" "}
+            <a href={`mailto:${SUPPORT_EMAIL}`} style={{ color: "#2e74e9" }}>
+              {SUPPORT_EMAIL}
+            </a>
+          </Text>
         </InlineStack>
       </nav>
       {children}
-    </>
+    </PolarisAppProvider>
   );
 }
