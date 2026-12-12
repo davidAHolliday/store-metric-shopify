@@ -34,19 +34,40 @@ model Session {
 }
 
 // ---- M2: multi-store metrics -------------------------------------------------
-// Single-tenant for dev: every Store row in this database belongs to the one
-// merchant running the app. True merchant-group partitioning lands with billing
-// (M3) — see spec BUILD-B open items.
+// M3 PARTITIONING: every Store row carries merchantOrgId — the merchant-org
+// partition key derived from the installing session (userId when present,
+// else the anchor shop). Rows are ONLY ever read through that scope, so two
+// merchants' stores can never cross-contaminate. Migration
+// 20261212120000_m3_billing_partition backfills existing rows safely.
 
 model Store {
   id               Int       @id @default(autoincrement())
   shop             String    @unique
+  merchantOrgId    String    @default("")
   displayName      String?
   createdAt        DateTime  @default(now())
   lastSyncedAt     DateTime? // freshest webhook ingest for this store
   lastReconciledAt DateTime? // last full API-vs-facts reconciliation
   driftFlag        Boolean   @default(false)
   driftDetail      String?
+
+  @@index([merchantOrgId])
+}
+
+// ---- M3: billing -------------------------------------------------------------
+// Local mirror of the Shopify Billing API subscription state. Source of truth
+// is Shopify (webhook app/subscriptions/update + GraphQL self-heal on load);
+// this row is what gating reads, so plan changes propagate without a redeploy.
+model Subscription {
+  id                Int       @id @default(autoincrement())
+  shop              String    @unique
+  plan              String    @default("FREE") // FREE | PRO | SCALE (recorded/target)
+  status            String    @default("ACTIVE") // PENDING|TRIAL|ACTIVE|CANCEL_PENDING|CANCELLED|DECLINED|EXPIRED|FROZEN
+  appSubscriptionId String? // gid://shopify/AppSubscription/...
+  confirmationUrl   String? // transient: hosted payment page while PENDING
+  trialEndsAt       DateTime? // Pro 14-day trial boundary
+  currentPeriodEnd  DateTime? // grace boundary for cancelled subs
+  updatedAt         DateTime  @updatedAt
 }
 
 // One row per order per store. Facts are UPSERTED (never wiped) — webhooks and

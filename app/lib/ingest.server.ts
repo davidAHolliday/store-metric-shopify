@@ -522,9 +522,10 @@ const WEBHOOK_SUBSCRIPTIONS: ReadonlyArray<{ topic: string; path: string }> = [
   { topic: "orders/create", path: "orders/create" },
   { topic: "orders/updated", path: "orders/update" },
   { topic: "refunds/create", path: "refunds/create" },
-  { topic: "customers/data_request", path: "gdpr/customers_data_request" },
-  { topic: "customers/redact", path: "gdpr/customers_redact" },
-  { topic: "shop/redact", path: "gdpr/shop_redact" },
+  // GDPR topics (customers/data_request, customers/redact, shop/redact) are
+  // PLATFORM-MANAGED via shopify.app.toml — Shopify provisions them at install
+  // and the REST webhook API rejects manual creation (404 'topic not found'),
+  // so they must NOT be in this runtime list (banner-noise bug, M2.6b).
 ];
 
 /** Ensure all M2 webhook topics are subscribed at the current app URL. */
