@@ -148,3 +148,18 @@ Shopify App Pricing"* — so:
   production listing.
 - Cancellation uses `prorate:false` + period-end grace (fairness gate); change
   refunds happen inside Shopify's own flows.
+
+
+## §7 — Partner API auth lessons (2026-12-12, M3.11)
+- Endpoint: https://partners.shopify.com/{PARTNER_ID}/api/{VERSION}/graphql.json
+  (PARTNER_ID ≠ org id: it's the partners.shopify.com URL number. Rob's = 5239054; 239568922 is the dev-dashboard org id.)
+- Auth header: X-Shopify-Access-Token with a token from a **Partner API client**
+  (Organization settings → Users → Security → Partner API clients). Needs
+  "Manage apps" permission for activeSubscription queries.
+- The "App CLI automation token" (atkn_...) from dev-dashboard Settings is a
+  DIFFERENT credential — CLI-only, returns 401 'Invalid access token' on the
+  Partner GraphQL endpoint.
+- Requirements for activeSubscription(): public app (App Pricing) + partner
+  client with Manage apps. Dev-store test-mode subscriptions appear too.
+- Shop identification: Partner API wants shop GID (resolve via Admin API
+  `{ shop { id } }`) or query app.subscribers by connection + filter domain.
