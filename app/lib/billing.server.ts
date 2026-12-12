@@ -155,8 +155,28 @@ export async function applyBillingEvent(shop: string, ev: BillingEvent): Promise
 
 /** Effective entitlement NOW — the single function every gate should call. */
 export async function effectivePlanForShop(shop: string, now = new Date()): Promise<PlanName> {
-  const row = await getSubscriptionRow(shop);
-  return effectivePlan(row ? rowToSnapshot(row) : null, now.toISOString());
+  const direct = await getSubscriptionRow(shop);
+  if (direct) return effectivePlan(rowToSnapshot(direct), now.toISOString());
+
+  // Fleet-shared entitlement (M3.4, from Rob's export QA): a satellite store
+  // under the same merchant org rides the anchor store's subscription. First
+  // find this shop's merchant org, then any org-mate holding a live sub.
+  const store = await prisma.store.findFirst({ where: { shop } });
+  if (store?.merchantOrgId) {
+    const mates = await prisma.store.findMany({
+      where: { merchantOrgId: store.merchantOrgId },
+      select: { shop: true },
+    });
+    for (const mate of mates) {
+      if (mate.shop === shop) continue;
+      const sub = await getSubscriptionRow(mate.shop);
+      if (sub) {
+        const plan = effectivePlan(rowToSnapshot(sub), now.toISOString());
+        if (plan !== "FREE") return plan;
+      }
+    }
+  }
+  return "FREE";
 }
 
 // ---------------------------------------------------------------------------
