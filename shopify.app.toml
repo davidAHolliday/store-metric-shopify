@@ -1,0 +1,37 @@
+# Shopify app configuration — MultiStore Metrics (dev)
+# Secret intentionally ABSENT here — it comes from env var SHOPIFY_MM_SECRET.
+
+name = "MultiStore Metrics (dev)"
+handle = "multistore-metrics-dev"
+client_id = "f16765ee100f95f1995e1bf16949923b"
+application_url = "http://localhost:6833"
+embedded = true
+
+[access_scopes]
+# Matches scopes enabled on the Partner dashboard app
+scopes = "read_orders,read_products"
+
+[auth]
+redirect_urls = [
+  "http://localhost:6833/auth/callback",
+]
+
+[webhooks]
+api_version = "2026-10"
+
+  # Handled by: /app/routes/webhooks.app.uninstalled.tsx
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = ["app/uninstalled"]
+
+  # Handled by: /app/routes/webhooks.app.scopes_update.tsx
+  [[webhooks.subscriptions]]
+  topics = ["app/scopes_update"]
+  uri = "/webhooks/app/scopes_update"
+
+[pos]
+embedded = false
+
+[build]
+automatically_update_urls_on_dev = false
+include_config_on_deploy = true

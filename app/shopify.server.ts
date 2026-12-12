@@ -1,0 +1,58 @@
+import "dotenv/config";
+import "@shopify/shopify-app-remix/adapters/node";
+import {
+  ApiVersion,
+  AppDistribution,
+  shopifyApp,
+} from "@shopify/shopify-app-remix/server";
+import { PrismaSessionStorage } from "@shopify/shopify-app-session-storage-prisma";
+import prisma from "./db.server";
+
+// Secrets are NEVER hardcoded here:
+//   SHOPIFY_MM_CLIENT_ID  — Partner app client id
+//   SHOPIFY_MM_SECRET     — Partner app client secret (see .env.example)
+//   SHOPIFY_MM_DEV_STORE  — dev store, e.g. research-engine.myshopify.com
+// Values are provided via `.env` (gitignored) or the process environment.
+const CLIENT_ID = process.env.SHOPIFY_MM_CLIENT_ID!;
+const SECRET = process.env.SHOPIFY_MM_SECRET;
+const APP_URL = process.env.SHOPIFY_APP_URL || "http://localhost:6833";
+
+if (!CLIENT_ID || !SECRET) {
+  throw new Error(
+    "Missing SHOPIFY_MM_CLIENT_ID / SHOPIFY_MM_SECRET. Copy .env.example to .env and fill in values.",
+  );
+}
+
+// Spec pins api version 2026-10. Cast is safe: ApiVersion is a string enum and
+// the Admin REST/GraphQL endpoints accept any published version string, even
+// when the installed SDK snapshot predates it.
+const API_VERSION = "2026-10" as (typeof ApiVersion)[keyof typeof ApiVersion];
+
+const shopify = shopifyApp({
+  apiKey: CLIENT_ID,
+  apiSecretKey: SECRET,
+  apiVersion: API_VERSION,
+  scopes: (process.env.SCOPES || "read_orders,read_products").split(","),
+  appUrl: APP_URL,
+  authPathPrefix: "/auth",
+  sessionStorage: new PrismaSessionStorage(prisma),
+  distribution: AppDistribution.AppStore,
+  future: {
+    unstable_newEmbeddedAuthStrategy: true,
+    expiringOfflineAccessTokens: true,
+  },
+  ...(process.env.SHOP_CUSTOM_DOMAIN
+    ? { customShopDomains: [process.env.SHOP_CUSTOM_DOMAIN] }
+    : {}),
+});
+
+export default shopify;
+export const apiVersion = "2026-10";
+export const DEV_STORE =
+  process.env.SHOPIFY_MM_DEV_STORE || "research-engine.myshopify.com";
+export const addDocumentResponseHeaders = shopify.addDocumentResponseHeaders;
+export const authenticate = shopify.authenticate;
+export const unauthenticated = shopify.unauthenticated;
+export const login = shopify.login;
+export const registerWebhooks = shopify.registerWebhooks;
+export const sessionStorage = shopify.sessionStorage;
