@@ -521,10 +521,12 @@ export function WidgetPreview({
   storeId,
   displayName,
   themeColor,
+  shop,
 }: {
   storeId: number;
   displayName: string;
   themeColor: string;
+  shop: string;
 }) {
   const [snap, setSnap] = useState<WidgetPublicSnapshot | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -532,7 +534,7 @@ export function WidgetPreview({
   useEffect(() => {
     let alive = true;
     setLoadError(false);
-    fetch(`/app/widget/data/${storeId}`)
+    fetch(`/app/widget/data/${storeId}?shop=${encodeURIComponent(shop)}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((j: WidgetPublicSnapshot) => {
         if (alive) setSnap(j);

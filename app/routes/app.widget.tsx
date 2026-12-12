@@ -98,6 +98,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
 export default function WidgetEditor() {
   const data = useLoaderData<typeof loader>();
+  const sessionShop = data.shop;
   const navigate = useNavigate();
   const fetcher = useFetcher<typeof action>();
 
@@ -238,6 +239,7 @@ export default function WidgetEditor() {
                     storeId={Number(storeId)}
                     displayName={displayName}
                     themeColor={themeColor}
+                    shop={data.currentShop}
                   />
                   <p style={{ marginTop: "8px" }}>
                     <Text as="span" variant="bodySm" tone="subdued">
