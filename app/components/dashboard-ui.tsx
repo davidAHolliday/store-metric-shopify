@@ -2,7 +2,7 @@
  * Presentational components for the M2 dashboard.
  * All client-side state lives here; the route supplies data + callbacks.
  */
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   Badge,
   Banner,
@@ -181,6 +181,19 @@ export function ViewControls({
   const [month, setMonth] = useState<Date>(safeDate(initial.start));
   const [includeTags, setIncludeTags] = useState<string[]>(initial.tagsInclude);
   const [excludeTags, setExcludeTags] = useState<string[]>(initial.tagsExclude);
+
+  // Auto-apply: tag edits persist + refetch on change (debounced) so Recalculate
+  // and visible numbers always honor the visible chips (UX lesson 2026-12-12).
+  const hydrated = useRef(false);
+  useEffect(() => {
+    if (hydrated.current) {
+      const t = setTimeout(() => onSave(computePayload()), 450);
+      return () => clearTimeout(t);
+    }
+  }, [includeTags, excludeTags]);
+  useEffect(() => {
+    hydrated.current = true;
+  }, []);
 
   const rangeLabel = useMemo(() => {
     if (preset === "today") return "Today";
