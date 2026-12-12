@@ -230,22 +230,19 @@ export default function WidgetEditor() {
             </Layout.Section>
 
             <Layout.Section variant="oneHalf">
-              {widgetSrc && (
+              {data.selected && (
                 <Card>
-                  <Text as="h2" variant="headingMd">Preview</Text>
-                  <div style={{ marginTop: "8px", maxWidth: 460 }}>
-                    <iframe
-                      src={widgetSrc}
-                      width="460"
-                      height="300"
-                      style={{ border: 0, borderRadius: 12 }}
-                      title="Widget preview"
-                    />
-                  </div>
+                  <Text as="h2" variant="headingMd">Preview (live)</Text>
+                  <WidgetPreview
+                    storeId={Number(storeId)}
+                    displayName={displayName}
+                    themeColor={themeColor}
+                  />
                   <p style={{ marginTop: "8px" }}>
                     <Text as="span" variant="bodySm" tone="subdued">
-                      Preview reflects saved settings; unsaved edits apply on save. Public page
-                      refreshes its numbers at most every 60&nbsp;s.
+                      Live replica of the public widget — reflects saved theme and current
+                      numbers; public page refreshes at most every 60&nbsp;s. Unsaved edits
+                      apply on save.
                     </Text>
                   </p>
                 </Card>
