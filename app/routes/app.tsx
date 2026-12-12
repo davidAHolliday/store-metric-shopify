@@ -3,6 +3,8 @@ import { Link, Outlet, useLoaderData, useRouteError } from "@remix-run/react";
 import { boundary } from "@shopify/shopify-app-remix/server";
 import { AppProvider } from "@shopify/shopify-app-remix/react";
 import { NavMenu } from "@shopify/app-bridge-react";
+
+const ACCENT_BLUE = "#2e74e9";
 import polarisStyles from "@shopify/polaris/build/esm/styles.css?url";
 
 import { authenticateStandaloneAdmin } from "../shopify.server";
@@ -12,7 +14,7 @@ export const links = () => [{ rel: "stylesheet", href: polarisStyles }];
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   // M2.4: loop-breaker wrapper — falls back to the stored offline session when
   // the browser has no usable shopify_app_session cookie (standalone mode).
-  await authenticateStandaloneAdmin(request);
+  const { session } = await authenticateStandaloneAdmin(request);
 
   // Standalone (unembedded) mode while the app runs outside the admin iframe:
   // AppProvider's embedded bridge bounces standalone loads back to admin,
@@ -23,20 +25,40 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   return {
     apiKey: process.env.SHOPIFY_MM_CLIENT_ID || process.env.SHOPIFY_API_KEY || "",
     isEmbeddedApp,
+    shop: session.shop,
   };
 };
 
 export default function App() {
-  const { apiKey, isEmbeddedApp } = useLoaderData<typeof loader>();
+  const { apiKey, isEmbeddedApp, shop } = useLoaderData<typeof loader>();
+  // M3.6: every internal link carries ?shop= — standalone sessions are
+  // cookie-based (last-write-wins), so bare links silently load whichever
+  // store OAuth'd last. Deterministic navigation ends the cross-store bleed.
+  const q = `?shop=${encodeURIComponent(shop)}`;
 
   return (
     <AppProvider isEmbeddedApp={isEmbeddedApp} apiKey={apiKey}>
       <NavMenu>
-        <Link to="/app" rel="home">
+        <Link to={`/app${q}`} rel="home">
           Dashboard
         </Link>
-        <Link to="/app/stores">Connected stores</Link>
+        <Link to={`/app/stores${q}`}>Connected stores</Link>
       </NavMenu>
+      <NavMenu>
+        <Link to={`/app${q}`} rel="home">
+          Dashboard
+        </Link>
+        <Link to={`/app/stores${q}`}>Connected stores</Link>
+      </NavMenu>
+      {/* M3.6: active-context banner — makes cross-store switches visible */}
+      <div style={{
+        background: "#eaf3ff", borderBottom: "1px solid #c5dcff",
+        padding: "8px 24px", fontSize: "14px", color: "#1f2b3f",
+      }}>
+        Viewing data for <strong>{shop}</strong>
+        {" · "}
+        <Link to={`/app/stores${q}`} style={{ color: ACCENT_BLUE }}>switch store</Link>
+      </div>
       <Outlet />
     </AppProvider>
   );
