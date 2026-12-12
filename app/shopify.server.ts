@@ -39,7 +39,11 @@ const shopify = shopifyApp({
   sessionStorage: new PrismaSessionStorage(prisma),
   distribution: AppDistribution.AppStore,
   future: {
-    unstable_newEmbeddedAuthStrategy: true,
+    // Temporarily disabled to force classic OAuth consent grant: token-exchange
+    // flow silently keeps PRE-EXISTING scope grants, so newly-added read_orders
+    // and Protected Customer Data approval never reach the merchant. Restore
+    // after re-consent completes (M3 prep). See commit msg.
+    // unstable_newEmbeddedAuthStrategy: true,
     expiringOfflineAccessTokens: true,
   },
   ...(process.env.SHOP_CUSTOM_DOMAIN
