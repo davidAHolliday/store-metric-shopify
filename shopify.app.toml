@@ -4,7 +4,7 @@
 name = "MultiStore Metrics (dev)"
 handle = "multistore-metrics-dev"
 client_id = "f16765ee100f95f1995e1bf16949923b"
-application_url = "http://localhost:6833"
+application_url = "https://pensions-joint-anonymous-derived.trycloudflare.com"
 embedded = true
 
 [access_scopes]
@@ -13,7 +13,7 @@ scopes = "read_orders,read_products"
 
 [auth]
 redirect_urls = [
-  "http://localhost:6833/auth/callback",
+  "https://pensions-joint-anonymous-derived.trycloudflare.com/auth/callback",
 ]
 
 [webhooks]
