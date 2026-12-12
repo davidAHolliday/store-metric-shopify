@@ -588,6 +588,7 @@ export function ErrorBoundary() {
   return boundary.error(useRouteError());
 }
 
-export const headers: HeadersFunction = (headersArgs) => {
-  return boundary.headers(headersArgs);
-};
+export const headers: HeadersFunction = () => ({
+  "Cache-Control": "no-store, must-revalidate",
+});
+

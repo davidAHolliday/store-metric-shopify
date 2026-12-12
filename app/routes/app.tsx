@@ -1,5 +1,6 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "@remix-run/node";
-import { Link, Outlet, useLoaderData, useRouteError } from "@remix-run/react";
+import { Link, Outlet, useLoaderData, useRevalidator, useRouteError } from "@remix-run/react";
+import { useEffect } from "react";
 import { boundary } from "@shopify/shopify-app-remix/server";
 import { AppProvider } from "@shopify/shopify-app-remix/react";
 import { NavMenu } from "@shopify/app-bridge-react";
@@ -31,6 +32,15 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
 export default function App() {
   const { apiKey, isEmbeddedApp, shop } = useLoaderData<typeof loader>();
+  const revalidator = useRevalidator();
+  // Plan/billing changes elsewhere (hosted picker, webhook) should appear the
+  // moment the merchant returns to this tab — revalidate on focus, 60s idle cap.
+  useEffect(() => {
+    const onFocus = () => revalidator.revalidate();
+    window.addEventListener("focus", onFocus);
+    const iv = setInterval(onFocus, 60_000);
+    return () => { window.removeEventListener("focus", onFocus); clearInterval(iv); };
+  }, [revalidator]);
   // M3.6: every internal link carries ?shop= — standalone sessions are
   // cookie-based (last-write-wins), so bare links silently load whichever
   // store OAuth'd last. Deterministic navigation ends the cross-store bleed.
