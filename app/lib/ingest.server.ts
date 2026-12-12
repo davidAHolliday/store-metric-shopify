@@ -520,7 +520,7 @@ export async function reconcileIfStale(shop: string, accessToken: string): Promi
 
 const WEBHOOK_SUBSCRIPTIONS: ReadonlyArray<{ topic: string; path: string }> = [
   { topic: "orders/create", path: "orders/create" },
-  { topic: "orders/update", path: "orders/update" },
+  { topic: "orders/updated", path: "orders/update" },
   { topic: "refunds/create", path: "refunds/create" },
   { topic: "customers/data_request", path: "gdpr/customers_data_request" },
   { topic: "customers/redact", path: "gdpr/customers_redact" },
