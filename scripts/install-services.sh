@@ -20,8 +20,14 @@ RUN_USER="${SUDO_USER:-$(stat -c '%U' "$REPO_DIR")}"
 [ "$RUN_USER" != "root" ] || RUN_USER="hermes"   # sandbox fallback; override: RUN_USER=x
 
 # --- toolchain paths -----------------------------------------------------------
+# Node resolution: PATH first, then hermes toolbelt (this VM), then common spots.
 NODE_BIN="$(command -v node || true)"
-[ -n "$NODE_BIN" ] || { echo "ERROR: node not found on PATH (need >= 20.19)." >&2; exit 1; }
+[ -n "$NODE_BIN" ] || NODE_BIN="/home/hermes/.hermes/tools/node-26.12.1-linux-x64/bin/node"
+[ -x "$NODE_BIN" ] || for c in /usr/bin/node /usr/local/bin/node /opt/node*/bin/node; do
+  [ -x "$c" ] && NODE_BIN="$c" && break
+done
+[ -n "$NODE_BIN" ] || { echo "ERROR: node not found (need >= 20.19). Searched PATH, hermes toolbelt, /usr/bin, /usr/local/bin." >&2; exit 1; }
+echo "Using node: $NODE_BIN ($("$NODE_BIN" --version))"
 NODE_VERSION="$("$NODE_BIN" -v)"
 NODE_MAJOR="${NODE_VERSION#v}"; NODE_MAJOR="${NODE_MAJOR%%.*}"
 [ "$NODE_MAJOR" -ge 20 ] || { echo "ERROR: node >= 20.19 required, found ${NODE_VERSION}." >&2; exit 1; }
