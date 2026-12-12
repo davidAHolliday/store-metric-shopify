@@ -94,6 +94,16 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const plan = await effectivePlanForShop(shop);
   const caps = PLANS[plan].caps;
 
+  // M3.13: clear the "(pending install)" placeholder — reaching this loader
+  // PROVES the store completed OAuth (badge was stale when connect happened
+  // from another store's context; putaway case, Rob 2026-12-12).
+  try {
+    await prisma.store.updateMany({
+      where: { shop, displayName: "(pending install)" },
+      data: { displayName: shop.replace(/\.myshopify\.com$/, "") },
+    });
+  } catch { /* cosmetic only */ }
+
   // Bootstrap the CURRENT shop (covers stores installed before M2 shipped):
   // register webhooks at today's app URL, backfill facts when empty, and run a
   // lazy "nightly" reconciliation when stale. Failure degrades to a designed
