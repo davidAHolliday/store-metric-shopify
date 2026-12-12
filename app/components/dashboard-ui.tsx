@@ -1,0 +1,433 @@
+/**
+ * Presentational components for the M2 dashboard.
+ * All client-side state lives here; the route supplies data + callbacks.
+ */
+import { useMemo, useState, type KeyboardEvent } from "react";
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  DataTable,
+  Divider,
+  InlineStack,
+  Popover,
+  Select,
+  Tag,
+  Text,
+  TextField,
+} from "@shopify/polaris";
+import { CalendarIcon } from "@shopify/polaris-icons";
+import type { ViewPayload } from "../lib/settings.server";
+import { formatInt, formatMoney, formatRelative } from "../lib/format";
+
+export interface DailyRow {
+  day: string;
+  orders: number;
+  units: number;
+  netRevenue: number;
+}
+
+export interface StoreView {
+  id: number;
+  shop: string;
+  summary: import("../lib/aggregation").Summary;
+  daily: DailyRow[];
+  lastSyncedAt: string | null;
+  lastReconciledAt: string | null;
+  driftFlag: boolean;
+  driftDetail: string | null;
+}
+
+// ---------- headline metric cards -------------------------------------------
+
+export function SummaryCards({
+  summary,
+  primaryCurrency,
+}: {
+  summary: import("../lib/aggregation").Summary;
+  primaryCurrency: string;
+}) {
+  const others = Object.entries(summary.netRevenueByCurrency).filter(
+    ([cur]) => cur !== primaryCurrency,
+  );
+  return (
+    <InlineStack gap="400" blockAlign="stretch" wrap>
+      <MiniStat
+        label="Net revenue"
+        value={formatMoney(summary.net_revenue, primaryCurrency)}
+        hint={
+          others.length > 0
+            ? `plus ${others.map(([c, v]) => formatMoney(v, c)).join(", ")} (native currencies, no conversion)`
+            : undefined
+        }
+        emphasis
+      />
+      <MiniStat label="Gross sales" value={formatMoney(summary.gross_revenue, primaryCurrency)} />
+      <MiniStat label="Orders" value={formatInt(summary.orders)} />
+      <MiniStat label="Units" value={formatInt(summary.units)} />
+    </InlineStack>
+  );
+}
+
+function MiniStat({
+  label,
+  value,
+  hint,
+  emphasis,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  emphasis?: boolean;
+}) {
+  return (
+    <div style={{ flex: "1 1 200px" }}>
+      <Card padding="400">
+        <Text as="p" variant="bodySm" tone="subdued">
+          {label}
+        </Text>
+        <Text as="p" variant={emphasis ? "headingLg" : "headingMd"}>
+          {value}
+        </Text>
+        {hint ? (
+          <Text as="p" variant="bodySm" tone="subdued">
+            {hint}
+          </Text>
+        ) : null}
+      </Card>
+    </div>
+  );
+}
+
+// ---------- sync-health banners ---------------------------------------------
+
+export function SyncStatus({
+  store,
+  onRecalc,
+  recalculating,
+}: {
+  store: StoreView;
+  onRecalc: (storeId: number) => void;
+  recalculating: boolean;
+}) {
+  const staleness = freshness(store.lastSyncedAt);
+  return (
+    <InlineStack gap="300" align="center" wrap>
+      <Badge tone={staleness.tone}>{`Last synced: ${formatRelative(store.lastSyncedAt)}`}</Badge>
+      <Badge tone={store.driftFlag ? "warning" : "info"}>
+        {`Reconciled: ${formatRelative(store.lastReconciledAt)}`}
+      </Badge>
+      <Button size="slim" loading={recalculating} onClick={() => onRecalc(store.id)}>
+        Recalculate
+      </Button>
+    </InlineStack>
+  );
+}
+
+function freshness(iso: string | null): { tone: "success" | "attention" | "critical" } {
+  if (!iso) return { tone: "attention" };
+  const age = Date.now() - new Date(iso).getTime();
+  if (age < 10 * 60000) return { tone: "success" };
+  if (age < 24 * 3600_000) return { tone: "attention" };
+  return { tone: "critical" };
+}
+
+export function DriftNotice({ store }: { store: StoreView }) {
+  if (!store.driftFlag) return null;
+  return (
+    <Banner tone="warning" title="Drift detected — and repaired">
+      <p>
+        Our stored aggregates disagreed with Shopify’s Orders API. They were corrected during the
+        last reconciliation; numbers shown are the repaired values.
+      </p>
+    </Banner>
+  );
+}
+
+export function EmptyRangeNotice() {
+  return (
+    <Banner tone="info" title="No orders in this view">
+      <p>
+        Nothing matches the selected date range and tag filters. Try widening the range or clearing
+        tag filters — your counters resume exactly where they were (they never reset).
+      </p>
+    </Banner>
+  );
+}
+
+// ---------- date range + tag filter controls ---------------------------------
+
+const PRESETS = [
+  { label: "Last 7 days", value: "7d" },
+  { label: "Last 30 days", value: "30d" },
+  { label: "Today", value: "today" },
+  { label: "Custom range", value: "custom" },
+];
+
+export function ViewControls({
+  initial,
+  saving,
+  onSave,
+}: {
+  initial: ViewPayload;
+  saving: boolean;
+  onSave: (payload: ViewPayload) => void;
+}) {
+  const [preset, setPreset] = useState<ViewPayload["preset"]>(initial.preset ?? "7d");
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [start, setStart] = useState<Date>(safeDate(initial.start));
+  const [end, setEnd] = useState<Date>(safeDate(initial.end));
+  const [month, setMonth] = useState<Date>(safeDate(initial.start));
+  const [includeTags, setIncludeTags] = useState<string[]>(initial.tagsInclude);
+  const [excludeTags, setExcludeTags] = useState<string[]>(initial.tagsExclude);
+
+  const rangeLabel = useMemo(() => {
+    if (preset === "today") return "Today";
+    if (preset === "7d") return "Last 7 days";
+    if (preset === "30d") return "Last 30 days";
+    return `${fmtDay(start)} → ${fmtDay(end)}`;
+  }, [preset, start, end]);
+
+  function computePayload(): ViewPayload {
+    const now = new Date();
+    if (preset === "today") {
+      const s = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      return {
+        start: s.toISOString(),
+        end: new Date(s.getTime() + 86400_000).toISOString(),
+        preset,
+        tagsInclude: includeTags,
+        tagsExclude: excludeTags,
+      };
+    }
+    if (preset === "7d" || preset === "30d") {
+      const days = preset === "7d" ? 7 : 30;
+      const s = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - (days - 1) * 86400_000);
+      return {
+        start: s.toISOString(),
+        end: new Date(s.getTime() + days * 86400_000).toISOString(),
+        preset,
+        tagsInclude: includeTags,
+        tagsExclude: excludeTags,
+      };
+    }
+    const s = new Date(start);
+    s.setHours(0, 0, 0, 0);
+    const e = new Date(end);
+    e.setHours(23, 59, 59, 999);
+    return {
+      start: s.toISOString(),
+      end: e.toISOString(),
+      preset: "custom",
+      tagsInclude: includeTags,
+      tagsExclude: excludeTags,
+    };
+  }
+
+  return (
+    <Card>
+      <BlockStackish gap="400">
+        <InlineStack gap="300" align="space-between" blockAlign="center" wrap>
+          <InlineStack gap="300" wrap>
+            <Select
+              label="Date range"
+              labelInline
+              options={PRESETS}
+              value={preset ?? "custom"}
+              onChange={(v) => setPreset(v as ViewPayload["preset"])}
+            />
+            {preset === "custom" ? (
+              <>
+                <Popover
+                  active={pickerOpen}
+                  activator={
+                    <Button icon={CalendarIcon} onClick={() => setPickerOpen(!pickerOpen)}>
+                      {rangeLabel}
+                    </Button>
+                  }
+                  onClose={() => setPickerOpen(false)}
+                >
+                  <div style={{ padding: "12px", display: "flex", gap: "16px" }}>
+                    <DatePickerPair
+                      label="From"
+                      selected={start}
+                      month={month}
+                      onMonthChange={(ms) => setMonth(new Date(ms))}
+                      onSelect={(d) => {
+                        setStart(d);
+                        if (d.getTime() > end.getTime()) setEnd(d);
+                      }}
+                    />
+                    <DatePickerPair
+                      label="To"
+                      selected={end}
+                      month={month}
+                      onMonthChange={(ms) => setMonth(new Date(ms))}
+                      onSelect={(d) => {
+                        setEnd(d);
+                        if (d.getTime() < start.getTime()) setStart(d);
+                      }}
+                    />
+                  </div>
+                </Popover>
+              </>
+            ) : null}
+          </InlineStack>
+          <Button variant="primary" loading={saving} onClick={() => onSave(computePayload())}>
+            Apply
+          </Button>
+        </InlineStack>
+        <Divider />
+        <InlineStack gap="400" wrap align="start">
+          <TagEditor
+            label="Include orders with tag"
+            tags={includeTags}
+            onChange={setIncludeTags}
+            placeholder="e.g. wholesale"
+            doneLabel="include"
+          />
+          <TagEditor
+            label="Exclude orders with tag"
+            tags={excludeTags}
+            onChange={setExcludeTags}
+            placeholder="e.g. sample, test"
+            doneLabel="exclude"
+          />
+        </InlineStack>
+        <Text as="p" variant="bodySm" tone="subdued">
+          Range and tag filters are saved per view automatically and restored next visit. Your
+          counters never reset when filters change — totals are recalculated from full history.
+        </Text>
+      </BlockStackish>
+    </Card>
+  );
+}
+
+function DatePickerPair({
+  label,
+  selected,
+  month,
+  onMonthChange,
+  onSelect,
+}: {
+  label: string;
+  selected: Date;
+  month: Date;
+  onMonthChange: (epochMs: number) => void;
+  onSelect: (d: Date) => void;
+}) {
+  return (
+    <div>
+      <Text as="p" variant="bodySm" tone="subdued">
+        {label}
+      </Text>
+      <PolarisDatePicker
+        month={month.getUTCMonth()}
+        year={month.getUTCFullYear()}
+        onChange={(o: { start?: Date; end?: Date }) => {
+          if (o.start) onSelect(o.start);
+        }}
+        onMonthChange={(m: number, y: number) => onMonthChange(Date.UTC(y, m, 1))}
+        selected={{ start: selected, end: selected }}
+        allowRange={false}
+      />
+    </div>
+  );
+}
+
+import { DatePicker as PolarisDatePicker } from "@shopify/polaris";
+
+function fmtDay(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+function safeDate(iso: string): Date {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? new Date() : d;
+}
+
+// Minimal stand-in so JSX nesting stays tidy without importing BlockStack twice.
+function BlockStackish({ children, gap }: { children: React.ReactNode; gap: string }) {
+  return <div style={{ display: "flex", flexDirection: "column", gap: gapPx(gap) }}>{children}</div>;
+}
+function gapPx(gap: string): string {
+  const n = parseInt(gap.replace(/\D/g, ""), 10);
+  return `${(isNaN(n) ? 4 : n) / 4}px`;
+}
+
+// ---------- tag editor --------------------------------------------------------
+
+export function TagEditor({
+  label,
+  tags,
+  onChange,
+  placeholder,
+  doneLabel,
+}: {
+  label: string;
+  tags: string[];
+  onChange: (tags: string[]) => void;
+  placeholder: string;
+  doneLabel: string;
+}) {
+  const [draft, setDraft] = useState("");
+  function add(tagRaw: string) {
+    const tag = tagRaw.trim().toLowerCase();
+    if (!tag || tags.includes(tag)) return;
+    onChange([...tags, tag]);
+    setDraft("");
+  }
+  return (
+    <div style={{ minWidth: 260 }} onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        add(draft);
+      }
+    }}>
+      <TextField
+        label={label}
+        value={draft}
+        placeholder={`${placeholder} (Enter to add)`}
+        onChange={setDraft}
+        connectedRight={
+          <Button onClick={() => add(draft)} disabled={!draft.trim()}>
+            Add
+          </Button>
+        }
+        autoComplete="off"
+      />
+      {tags.length > 0 ? (
+        <InlineStack gap="200" wrap>
+          {tags.map((t) => (
+            <Tag key={t} onRemove={() => onChange(tags.filter((x) => x !== t))}>
+              {`${t} · ${doneLabel}`}
+            </Tag>
+          ))}
+        </InlineStack>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------- per-store drilldown -----------------------------------------------
+
+export function DailyTable({ rows, currency }: { rows: DailyRow[]; currency: string }) {
+  if (rows.length === 0) {
+    return (
+      <Text as="p" variant="bodySm" tone="subdued">
+        No daily data in this range for this store yet.
+      </Text>
+    );
+  }
+  return (
+    <DataTable
+      columnContentTypes={["text", "numeric", "numeric", "numeric"]}
+      headings={["Day (UTC)", "Orders", "Units", "Net revenue"]}
+      rows={[...rows]
+        .reverse()
+        .slice(0, 31)
+        .map((r) => [r.day, formatInt(r.orders), formatInt(r.units), formatMoney(r.netRevenue, currency)])}
+    />
+  );
+}

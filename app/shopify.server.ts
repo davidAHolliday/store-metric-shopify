@@ -7,6 +7,7 @@ import {
 } from "@shopify/shopify-app-remix/server";
 import { PrismaSessionStorage } from "@shopify/shopify-app-session-storage-prisma";
 import prisma from "./db.server";
+import { backfillStore } from "./lib/ingest.server";
 
 // Secrets are NEVER hardcoded here:
 //   SHOPIFY_MM_CLIENT_ID  — Partner app client id
@@ -44,6 +45,25 @@ const shopify = shopifyApp({
   ...(process.env.SHOP_CUSTOM_DOMAIN
     ? { customShopDomains: [process.env.SHOP_CUSTOM_DOMAIN] }
     : {}),
+  hooks: {
+    // Runs on every OAuth grant (fresh install / reconnect). The only moment
+    // we're guaranteed a fresh access token for the shop: register webhook
+    // subscriptions at the current app URL and backfill recent orders so the
+    // dashboard has data the very first time it renders.
+    afterAuth: async ({ session }) => {
+      try {
+        await shopify.registerWebhooks({ session });
+        const bf = await backfillStore(session.shop, session.accessToken!);
+        console.log(
+          `[afterAuth] ${session.shop}: webhooks registered (sdk) + backfilled ${bf.orders} orders`,
+        );
+      } catch (err) {
+        // Never block install completion; the dashboard bootstraps lazily too
+        // (ensureWebhooks fallback) and surfaces a designed banner if it can't.
+        console.error(`[afterAuth] bootstrap for ${session.shop} failed:`, err);
+      }
+    },
+  },
 });
 
 export default shopify;

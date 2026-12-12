@@ -1,69 +1,464 @@
-import type { LoaderFunctionArgs } from "@remix-run/node";
-import { useLoaderData } from "@remix-run/react";
+import type {
+  ActionFunctionArgs,
+  HeadersFunction,
+  LoaderFunctionArgs,
+} from "@remix-run/node";
+import { json } from "@remix-run/node";
+import { useFetcher, useLoaderData, useNavigation, useRouteError } from "@remix-run/react";
 import {
-  Page,
-  Layout,
-  Text,
+  Banner,
+  Button,
   Card,
-  BlockStack,
+  EmptyState,
   InlineStack,
-  Badge,
+  Layout,
+  Link as PolarisLink,
+  Page,
+  TextField,
+  Text,
 } from "@shopify/polaris";
+import { useState } from "react";
 import { TitleBar } from "@shopify/app-bridge-react";
-import { authenticate, apiVersion, DEV_STORE } from "../shopify.server";
+import { boundary } from "@shopify/shopify-app-remix/server";
+import { authenticate, sessionStorage } from "../shopify.server";
+import prisma from "../db.server";
+import {
+  backfillStore,
+  ensureWebhooks,
+  listStores,
+  reconcileIfStale,
+  reconcileStore,
+  RestError,
+} from "../lib/ingest.server";
+import {
+  dailyBreakdown,
+  summarize,
+  type FactLike,
+  type RefundLike,
+} from "../lib/aggregation";
+import { parseStoredTags } from "../lib/ingest.server";
+import { loadViewSetting, saveViewSetting, sanitizeViewPayload, type ViewPayload } from "../lib/settings.server";
+import {
+  DailyTable,
+  DriftNotice,
+  EmptyRangeNotice,
+  SummaryCards,
+  SyncStatus,
+  ViewControls,
+  type StoreView,
+} from "../components/dashboard-ui";
+
+const VIEW_NAME = "dashboard";
+const MYSHOP_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
+
+// ---------------------------------------------------------------------------
+// loader
+// ---------------------------------------------------------------------------
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
-  return { shop: session.shop, apiVersion, devStore: DEV_STORE };
+  const shop = session.shop;
+
+  // Bootstrap the CURRENT shop (covers stores installed before M2 shipped):
+  // register webhooks at today's app URL, backfill facts when empty, and run a
+  // lazy "nightly" reconciliation when stale. Failure degrades to a designed
+  // banner — never a crashed route.
+  const bootstrapErrors: string[] = [];
+  if (session.accessToken) {
+    try {
+      await ensureWebhooks(shop, session.accessToken, appUrl());
+    } catch (err) {
+      bootstrapErrors.push(friendly(err));
+    }
+    try {
+      const mine = await prisma.store.findUnique({ where: { shop } });
+      if (!mine) {
+        await backfillStore(shop, session.accessToken);
+      } else {
+        const factCount = await prisma.orderFact.count({ where: { storeId: mine.id } });
+        if (factCount === 0) await backfillStore(shop, session.accessToken);
+        else await reconcileIfStale(shop, session.accessToken);
+      }
+    } catch (err) {
+      bootstrapErrors.push(friendly(err));
+    }
+  } else {
+    bootstrapErrors.push(
+      "This store’s access token needs refreshing — reopen the app from your admin’s Home to restore sync.",
+    );
+  }
+
+  const [stores, view] = await Promise.all([listStores(), loadViewSetting(shop, VIEW_NAME)]);
+
+  const storeViews: StoreView[] = [];
+  let computeError: string | null = null;
+  try {
+    for (const store of stores) {
+      const factRows = await prisma.orderFact.findMany({ where: { storeId: store.id } });
+      const refundRows = await prisma.refundFact.findMany({ where: { storeId: store.id } });
+      const facts = factRows.map<FactLike>((r) => ({
+        shopifyOrderId: r.shopifyOrderId,
+        placedAt: r.placedAt,
+        grossRevenue: r.grossRevenue,
+        refundedAmount: r.refundedAmount,
+        units: r.units,
+        currency: r.currency,
+        tags: parseStoredTags(r.tags),
+        cancelled: r.cancelled,
+      }));
+      const refunds = refundRows.map<RefundLike>((r) => ({
+        shopifyOrderId: r.shopifyOrderId,
+        refundId: r.refundId,
+        amount: r.amount,
+      }));
+      const tagFilter = { include: view.tagsInclude, exclude: view.tagsExclude };
+      storeViews.push({
+        id: store.id,
+        shop: store.shop,
+        summary: summarize(facts, refunds, tagFilter, view.start, view.end),
+        daily: dailyBreakdown(facts, refunds, tagFilter, view.start, view.end),
+        lastSyncedAt: store.lastSyncedAt?.toISOString() ?? null,
+        lastReconciledAt: store.lastReconciledAt?.toISOString() ?? null,
+        driftFlag: store.driftFlag,
+        driftDetail: store.driftDetail,
+      });
+    }
+  } catch (err) {
+    computeError = friendly(err);
+  }
+
+  // Consolidated = elementwise sum of per-store summaries (already filtered).
+  let consolidated: ReturnType<typeof consolidate> | null = null;
+  if (storeViews.length > 0) consolidated = consolidate(storeViews);
+
+  return json({
+    shop,
+    view,
+    storeViews,
+    consolidated,
+    bootstrapErrors,
+    computeError,
+  });
 };
 
-/**
- * M1 placeholder home — proves embedded OAuth/session-token boot.
- * Dashboard features (multi-store cards, date ranges, tag filters) land in M2.
- */
-export default function Index() {
-  const { shop, apiVersion, devStore } = useLoaderData<typeof loader>();
+function appUrl(): string {
+  return process.env.SHOPIFY_APP_URL || "http://localhost:6833";
+}
+
+function friendly(err: unknown): string {
+  if (err instanceof RestError && err.status === 401) {
+    return "An access token expired during sync. Open the app from that store’s admin once, then press Recalculate.";
+  }
+  return err instanceof Error
+    ? `Sync trouble: ${err.message.slice(0, 180)}`
+    : "Unexpected sync trouble.";
+}
+
+function consolidate(storeViews: StoreView[]) {
+  const acc = { orders: 0, units: 0, gross_revenue: 0, net_revenue: 0 };
+  const byCurrency: Record<string, number> = {};
+  for (const sv of storeViews) {
+    acc.orders += sv.summary.orders;
+    acc.units += sv.summary.units;
+    acc.gross_revenue = +(acc.gross_revenue + sv.summary.gross_revenue).toFixed(2);
+    acc.net_revenue = +(acc.net_revenue + sv.summary.net_revenue).toFixed(2);
+    for (const [cur, amt] of Object.entries(sv.summary.netRevenueByCurrency)) {
+      byCurrency[cur] = +((byCurrency[cur] ?? 0) + amt).toFixed(2);
+    }
+  }
+  return { ...acc, netRevenueByCurrency: byCurrency };
+}
+
+// ---------------------------------------------------------------------------
+// actions — intents: save-settings | recalc-store | connect-store
+// ---------------------------------------------------------------------------
+
+export const action = async ({ request }: ActionFunctionArgs) => {
+  const { session } = await authenticate.admin(request);
+  const form = await request.formData();
+  const intent = String(form.get("intent") ?? "");
+
+  if (intent === "save-settings") {
+    let parsed: unknown = {};
+    try {
+      parsed = JSON.parse(String(form.get("payload") ?? "{}"));
+    } catch {
+      return json({ ok: false, message: "Those settings looked malformed — try applying again." });
+    }
+    await saveViewSetting(session.shop, VIEW_NAME, sanitizeViewPayload(parsed));
+    return json({ ok: true });
+  }
+
+  if (intent === "recalc-store") {
+    const storeId = Number(form.get("storeId"));
+    const store = Number.isInteger(storeId)
+      ? await prisma.store.findUnique({ where: { id: storeId } })
+      : null;
+    if (!store) return json({ ok: false, message: "That store is no longer connected." });
+
+    let token: string | null =
+      store.shop === session.shop ? (session.accessToken ?? null) : null;
+    if (!token) {
+      const sessions = await sessionStorage.findSessionsByShop(store.shop);
+      const offline = sessions
+        .filter((s) => !s.isOnline && s.accessToken)
+        .sort((a, b) => (b.expires?.getTime() ?? 0) - (a.expires?.getTime() ?? 0))[0];
+      token = offline?.accessToken ?? null;
+    }
+    if (!token) {
+      return json({
+        ok: false,
+        message: `No stored access for ${store.shop}. Open the app once from that store’s admin to reconnect, then try again.`,
+      });
+    }
+    try {
+      const result = await reconcileStore(store.shop, token, { forceFull: true });
+      return json({
+        ok: true,
+        message: `${store.shop}: ${result.ordersRefreshed} order(s) rechecked. ${result.driftDetail}.`,
+      });
+    } catch (err) {
+      return json({ ok: false, message: `${store.shop}: ${friendly(err)}` });
+    }
+  }
+
+  if (intent === "connect-store") {
+    const domain = String(form.get("shop") ?? "").trim().toLowerCase();
+    if (!MYSHOP_RE.test(domain)) {
+      return json({
+        ok: false,
+        message: "Enter the store’s *.myshopify.com address, e.g. your-store.myshopify.com.",
+      });
+    }
+    // Reserve the row so the dashboard lists it (pending) before install lands.
+    await prisma.store.upsert({
+      where: { shop: domain },
+      create: { shop: domain, displayName: "(pending install)" },
+      update: {},
+    });
+    const slug = encodeURIComponent(domain.replace(/\.myshopify\.com$/, ""));
+    const installUrl = `https://admin.shopify.com/store/${slug}/oauth/install?client_id=${
+      process.env.SHOPIFY_MM_CLIENT_ID ?? ""
+    }`;
+    return json({ ok: true, installUrl, shop: domain });
+  }
+
+  return json({ ok: false, message: "Unknown action." });
+};
+
+// ---------------------------------------------------------------------------
+// UI
+// ---------------------------------------------------------------------------
+
+interface ConnectResult {
+  ok: boolean;
+  message?: string;
+  installUrl?: string;
+  shop?: string;
+}
+
+export default function Dashboard() {
+  const { shop, view, storeViews, consolidated, bootstrapErrors, computeError } =
+    useLoaderData<typeof loader>();
+  const navigation = useNavigation();
+  const settingsFetcher = useFetcher<{ ok: boolean }>();
+  const recalcFetcher = useFetcher<{ ok: boolean; message?: string }>();
+  const connectFetcher = useFetcher<ConnectResult>();
+  const [connectShop, setConnectShop] = useState("");
+
+  const recalcBusy = recalcFetcher.state !== "idle";
+  const recalcingId = Number(recalcFetcher.formData?.get("storeId") ?? -1);
+  const settingsBusy = settingsFetcher.state !== "idle" || navigation.state !== "idle";
+  const connecting = connectFetcher.state !== "idle";
+
+  function onSaveView(payload: ViewPayload) {
+    settingsFetcher.submit(
+      { intent: "save-settings", payload: JSON.stringify(payload) },
+      { method: "post" },
+    );
+  }
+
+  function onRecalc(storeId: number) {
+    recalcFetcher.submit({ intent: "recalc-store", storeId: String(storeId) }, { method: "post" });
+  }
+
+  const primaryCurrency =
+    Object.entries(consolidated?.netRevenueByCurrency ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0] ??
+    "USD";
+
   return (
     <Page>
       <TitleBar title="MultiStore Metrics" />
       <Layout>
+        {bootstrapErrors.map((msg, i) => (
+          <Layout.Section key={`boot-${i}`}>
+            <Banner tone="warning" title="Part of the sync could not finish just now">
+              <p>{msg}</p>
+              <p>Numbers below reflect the last successfully synchronized data.</p>
+            </Banner>
+          </Layout.Section>
+        ))}
+        {computeError ? (
+          <Layout.Section>
+            <Banner tone="critical" title="Couldn’t compute your metrics">
+              <p>{computeError}</p>
+              <p>Press Recalculate on a card, or reload in a minute.</p>
+            </Banner>
+          </Layout.Section>
+        ) : null}
+
+        {storeViews.length === 0 ? (
+          <Layout.Section>
+            <Card>
+              <EmptyState
+                heading="Connect your first store"
+                image="/emptystate-orders.svg"
+                action={{ content: "Manage connected stores", url: "/app/stores" }}
+              >
+                <p>
+                  Once a store is connected, orders stream in over webhooks and totals appear here
+                  — accumulated, never reset, always reconcilable against Shopify.
+                </p>
+              </EmptyState>
+            </Card>
+          </Layout.Section>
+        ) : (
+          <>
+            <Layout.Section>
+              <ViewControls initial={view} saving={settingsBusy} onSave={onSaveView} />
+            </Layout.Section>
+
+            <Layout.Section>
+              <Card>
+                <InlineStack align="space-between" blockAlign="center" wrap>
+                  <Text as="h2" variant="headingLg">
+                    All stores consolidated
+                  </Text>
+                  <PolarisLink url="/app/stores">{`Manage stores (${storeViews.length})`}</PolarisLink>
+                </InlineStack>
+                <div style={{ marginTop: "12px" }}>
+                  {consolidated && consolidated.orders === 0 && consolidated.units === 0 ? (
+                    <EmptyRangeNotice />
+                  ) : consolidated ? (
+                    <SummaryCards summary={consolidated} primaryCurrency={primaryCurrency} />
+                  ) : null}
+                </div>
+              </Card>
+            </Layout.Section>
+
+            {storeViews.map((sv) => (
+              <Layout.Section key={sv.id}>
+                <Card>
+                  <InlineStack align="space-between" blockAlign="center" wrap>
+                    <Text as="h3" variant="headingMd">
+                      {sv.shop}
+                    </Text>
+                    <SyncStatus store={sv} onRecalc={onRecalc} recalculating={recalcBusy && recalcingId === sv.id} />
+                  </InlineStack>
+                  {recalcFetcher.data?.message && recalcingId === sv.id && recalcFetcher.state === "idle" ? (
+                    <div style={{ marginTop: "8px" }}>
+                      <Banner
+                        tone={recalcFetcher.data.ok ? "success" : "warning"}
+                        title={recalcFetcher.data.message}
+                        onDismiss={undefined}
+                      />
+                    </div>
+                  ) : null}
+                  <div style={{ marginTop: "8px" }}>
+                    <DriftNotice store={sv} />
+                  </div>
+                  <div style={{ marginTop: "8px" }}>
+                    {sv.summary.orders === 0 && sv.summary.units === 0 ? (
+                      <EmptyRangeNotice />
+                    ) : (
+                      <SummaryCards summary={sv.summary} primaryCurrency={dominantFor(sv)} />
+                    )}
+                  </div>
+                  <div style={{ marginTop: "16px" }}>
+                    <DailyTable rows={sv.daily} currency={dominantFor(sv)} />
+                  </div>
+                </Card>
+              </Layout.Section>
+            ))}
+
+            <Layout.Section>
+              <Card>
+                <Text as="h3" variant="headingMd">
+                  Add another store
+                </Text>
+                <Text as="p" variant="bodySm" tone="subdued">
+                  Enter the second store’s myshopify address. We’ll hand you a secure
+                  authorization link — completing it connects the store instantly.
+                </Text>
+                <connectFetcher.Form method="post" onSubmit={() => undefined}>
+                  <input type="hidden" name="intent" value="connect-store" />
+                  <div style={{ maxWidth: "420px", marginTop: "8px" }}>
+                    <TextField
+                      label="Second store address"
+                      labelHidden
+                      name="shop"
+                      value={connectShop}
+                      onChange={setConnectShop}
+                      placeholder="your-other-store.myshopify.com"
+                      autoComplete="off"
+                      connectedRight={
+                        <Button submit loading={connecting}>
+                          Connect
+                        </Button>
+                      }
+                    />
+                  </div>
+                </connectFetcher.Form>
+                {connectFetcher.data && !connectFetcher.data.ok && connectFetcher.data.message ? (
+                  <div style={{ marginTop: "8px" }}>
+                    <Banner tone="warning" title={connectFetcher.data.message} />
+                  </div>
+                ) : null}
+                {connectFetcher.data?.installUrl ? (
+                  <div style={{ marginTop: "8px" }}>
+                    <Banner
+                      tone="success"
+                      title={`Almost there — authorize ${connectFetcher.data.shop}`}
+                    >
+                      <p>
+                        <a href={connectFetcher.data.installUrl} target="_blank" rel="noreferrer">
+                          Open the install authorization ↗
+                        </a>{" "}
+                        in a new tab and approve access. The store starts syncing the moment you
+                        land back here.
+                      </p>
+                    </Banner>
+                  </div>
+                ) : null}
+              </Card>
+            </Layout.Section>
+          </>
+        )}
+
         <Layout.Section>
-          <Card>
-            <BlockStack gap="400">
-              <InlineStack gap="300" align="start">
-                <Badge tone="success">M1 scaffold OK</Badge>
-                <Badge tone="info">OAuth session-token flow</Badge>
-              </InlineStack>
-              <Text as="h2" variant="headingMd">
-                Connected store authenticated
-              </Text>
-              <Text as="p" variant="bodyMd">
-                Embedded authentication is wired (App Bridge session tokens, no
-                legacy cookies). Dashboard (consolidated revenue, custom date
-                ranges, tag filters) arrives in milestone M2.
-              </Text>
-            </BlockStack>
-          </Card>
-        </Layout.Section>
-        <Layout.Section variant="oneThird">
-          <Card>
-            <BlockStack gap="200">
-              <Text as="h2" variant="headingMd">
-                Config
-              </Text>
-              <Text as="p" variant="bodyMd">
-                Shop: {shop}
-                <br />
-                Dev store: {devStore}
-                <br />
-                API version: {apiVersion}
-                <br />
-                Scopes: read_orders, read_products
-              </Text>
-            </BlockStack>
+          <Card padding="300">
+            <Text as="p" variant="bodySm" tone="subdued">
+              Signed in for {shop}. Questions? App support replies within 48 h — use “Get support”
+              on the app’s listing page.
+            </Text>
           </Card>
         </Layout.Section>
       </Layout>
     </Page>
   );
 }
+
+function dominantFor(sv: StoreView): string {
+  return (
+    Object.entries(sv.summary.netRevenueByCurrency).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "USD"
+  );
+}
+
+// Shopify needs Remix to catch thrown responses so their headers are included.
+export function ErrorBoundary() {
+  return boundary.error(useRouteError());
+}
+
+export const headers: HeadersFunction = (headersArgs) => {
+  return boundary.headers(headersArgs);
+};

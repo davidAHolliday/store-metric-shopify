@@ -32,3 +32,90 @@ model Session {
   refreshToken        String?
   refreshTokenExpires DateTime?
 }
+
+// ---- M2: multi-store metrics -------------------------------------------------
+// Single-tenant for dev: every Store row in this database belongs to the one
+// merchant running the app. True merchant-group partitioning lands with billing
+// (M3) — see spec BUILD-B open items.
+
+model Store {
+  id               Int       @id @default(autoincrement())
+  shop             String    @unique
+  displayName      String?
+  createdAt        DateTime  @default(now())
+  lastSyncedAt     DateTime? // freshest webhook ingest for this store
+  lastReconciledAt DateTime? // last full API-vs-facts reconciliation
+  driftFlag        Boolean   @default(false)
+  driftDetail      String?
+}
+
+// One row per order per store. Facts are UPSERTED (never wiped) — webhooks and
+// reconciliation mutate them; display counters therefore never reset.
+model OrderFact {
+  id             Int       @id @default(autoincrement())
+  storeId        Int
+  shopifyOrderId String // numeric order id as string
+  orderNumber    String?
+  placedAt       DateTime // drives the hour bucket
+  lastUpdatedAt  DateTime?
+  grossRevenue   Float // total_price at ingest (pre-refund)
+  refundedAmount Float @default(0)
+  units          Int       @default(0)
+  currency       String    @default("USD")
+  tags           String    @default("") // JSON array string, resolved at READ time
+  cancelled      Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+
+  @@unique([storeId, shopifyOrderId])
+  @@index([storeId, placedAt])
+}
+
+// Attribution of refunds to the order they refund, one row per (store, refund).
+// Summing these per order keeps refund math idempotent under webhook retries.
+model RefundFact {
+  id             Int      @id @default(autoincrement())
+  storeId        Int
+  shopifyOrderId String
+  refundId       String
+  amount         Float
+  createdAt      DateTime @default(now())
+
+  @@unique([storeId, refundId])
+  @@index([storeId, shopifyOrderId])
+}
+
+// Persisted rollup keyed exactly as spec: (store_id, hour_bucket, metric).
+// metric ∈ "orders" | "units" | "gross_revenue" | "refunds". Tag-filtered views
+// are resolved at READ time from OrderFact/RefundFact; unfiltered views read
+// these rows (and reconciliation uses them to detect drift).
+model AggregateHour {
+  id         Int      @id @default(autoincrement())
+  storeId    Int
+  hourBucket DateTime
+  metric     String
+  value      Float
+  updatedAt  DateTime @updatedAt
+
+  @@unique([storeId, hourBucket, metric])
+  @@index([storeId, metric])
+}
+
+// Per-view persisted UI state: date range + tag include/exclude lists.
+// One row per (shop, view) — payload is a JSON string.
+model ViewSetting {
+  id        Int      @id @default(autoincrement())
+  shop      String
+  view      String
+  payload   String
+  updatedAt DateTime @updatedAt
+
+  @@unique([shop, view])
+}
+
+// Idempotency ledger: every webhook stored by its X-Shopify-Webhook-Id header,
+// so retries and replays never double-count.
+model WebhookReceipt {
+  id         String   @id
+  topic      String
+  receivedAt DateTime @default(now())
+}
