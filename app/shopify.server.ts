@@ -36,6 +36,10 @@ const shopify = shopifyApp({
   scopes: (process.env.SCOPES || "read_orders,read_products").split(","),
   appUrl: APP_URL,
   authPathPrefix: "/auth",
+  // Mirror AppProvider's embedded stance (M2.2). When MM_EMBEDDED!=1 the app
+  // runs standalone: server skips bounce-page/id_token handling so /app renders
+  // directly. M3 restores embedding (set MM_EMBEDDED=1).
+  isEmbeddedApp: process.env.MM_EMBEDDED === "1",
   sessionStorage: new PrismaSessionStorage(prisma),
   distribution: AppDistribution.AppStore,
   future: {
