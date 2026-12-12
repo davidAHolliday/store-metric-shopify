@@ -32,7 +32,7 @@ def metric_card(d,x,y,w,h,title,value,sub='',accent=(46,116,233)):
     if sub: d.text((x+28,y+h-42),sub,font=F(18),fill=SUB)
 
 def chip(d,x,y,label,bg,fg=INK,pad_right=34):
-    wd=int(F(19).getlength(label))+pad_right+22
+    wd=int(F(19,True).getlength(label))+pad_right+22  # measure BOLD — we draw bold
     d.rounded_rectangle([x,y,x+wd,y+38],radius=19,fill=bg)
     d.text((x+16,y+6),label,font=F(19,True),fill=fg)
     # × drawn with CLEAR gap (critic fix #1)
