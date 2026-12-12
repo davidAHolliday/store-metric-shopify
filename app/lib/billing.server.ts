@@ -465,3 +465,45 @@ export async function listScopedStores(session: AdminSessionLike) {
 export async function countScopedStores(session: AdminSessionLike): Promise<number> {
   return (await listScopedStores(session)).length;
 }
+
+
+// ---------------------------------------------------------------------------
+// Partner-API verified entitlement (App Pricing model, M3.11)
+// ---------------------------------------------------------------------------
+
+import { partnerActiveSubscription, partnerConfigured } from "./partner-entitlement.server";
+
+/** Map a hosted-picker/partner plan name onto our tiers (decorated names OK). */
+export function partnerPlanToTier(planName: string | null): PlanName | null {
+  if (!planName) return null;
+  const raw = planName.toUpperCase();
+  for (const tier of ["SCALE", "PRO"] as PlanName[]) {
+    if (raw.includes(tier)) return tier;
+  }
+  return "FREE";
+}
+
+/**
+ * Return plan verified against the Partner API when configured; falls back to
+ * Admin-API mirror logic otherwise (dev/QA before the partner token exists).
+ */
+export async function verifiedEntitlementForShop(shop: string, now = new Date()): Promise<PlanName> {
+  if (partnerConfigured()) {
+    try {
+      const numericAppId =
+        process.env.PARTNER_APP_ID_NUMERIC || "459163992065";
+      const r = await partnerActiveSubscription(shop, numericAppId);
+      if (r && r.status) {
+        const ACTIVE_STATES = ["ACTIVE", "ACCEPTED", "TRIAL"];
+        if (ACTIVE_STATES.includes(String(r.status).toUpperCase())) {
+          const tier = partnerPlanToTier(r.planName);
+          if (tier) return tier;
+        }
+      }
+    } catch (err) {
+      // Temporary lookup failure: keep the last verified mirror (per docs)
+      console.warn("[partner-entitlement] lookup failed, using mirror:", err);
+    }
+  }
+  return effectivePlanForShop(shop, now);
+}
