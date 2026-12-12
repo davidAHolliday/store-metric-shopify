@@ -458,3 +458,48 @@ export function DailyTable({ rows, currency }: { rows: DailyRow[]; currency: str
     />
   );
 }
+
+// ---------- CSV download buttons (fetch→blob; avoids document-level auth bounce) ----------
+export function CsvDownloadButtons({ shop }: { shop: string }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  async function download(dataset: "orders" | "aggregates") {
+    setBusy(dataset);
+    try {
+      const url = `/app/export/${dataset}?shop=${encodeURIComponent(shop)}`;
+      const res = await fetch(url, { headers: { Accept: "text/csv" } });
+      if (!res.ok || (res.headers.get("content-type") ?? "").includes("text/html")) {
+        // gate bounce (billing upsell page) → navigate there so merchant sees why
+        window.location.href = "/app/billing?upsell=csv";
+        return;
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get("Content-Disposition") ?? "";
+      const m = /filename="([^"]+)"/.exec(cd);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = m ? m[1] : `multistore-${dataset}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(a.href);
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <InlineStack gap="200" wrap>
+      <Button
+        loading={busy === "orders"}
+        onClick={() => download("orders")}
+      >
+        Download orders CSV
+      </Button>
+      <Button
+        loading={busy === "aggregates"}
+        onClick={() => download("aggregates")}
+      >
+        Download daily aggregates CSV
+      </Button>
+    </InlineStack>
+  );
+}

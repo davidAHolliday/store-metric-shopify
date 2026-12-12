@@ -56,6 +56,7 @@ import {
   SummaryCards,
   SyncStatus,
   ViewControls,
+  CsvDownloadButtons,
   type StoreView,
 } from "../components/dashboard-ui";
 
@@ -490,8 +491,7 @@ export default function Dashboard() {
                 {planInfo?.plan !== "FREE" ? (
                   <div style={{ marginTop: "12px" }}>
                     <InlineStack gap="200" wrap>
-                      <Button url="/app/export/orders">Download orders CSV</Button>
-                      <Button url="/app/export/aggregates">Download daily aggregates CSV</Button>
+                      <CsvDownloadButtons shop={shop} />
                     </InlineStack>
                   </div>
                 ) : (
