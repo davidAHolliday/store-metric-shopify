@@ -163,3 +163,23 @@ Shopify App Pricing"* — so:
   client with Manage apps. Dev-store test-mode subscriptions appear too.
 - Shop identification: Partner API wants shop GID (resolve via Admin API
   `{ shop { id } }`) or query app.subscribers by connection + filter domain.
+
+
+## §8 — Community-reported App Pricing parity bugs (context for §7, 2026-12-12)
+Shopify staff have repeatedly directed developers toward the Partner API for
+subscription truth under App Pricing; related forum threads:
+- Bug: Shopify App Pricing (Nov–Dec, 39912) — Admin shows selected plan while
+  Partner API disagrees; staff claimed fix Dec 9, retest unconfirmed.
+- Managed-pricing webhook timing (Oct, 38716) — Admin shows paid time after
+  reinstall while Admin API activeSubscriptions is empty; staff point to
+  Partner API activeSubscription (deferred downgrades show current paid plan +
+  pendingUpdate).
+- Migration tooling thread (Sept, 38114) — webhook/Admin API still work per one
+  dev; staff recommend moving subscription checks to the Partner API.
+Conclusion adopted in code (M3.11/M3.10): Admin-API mirror + webhooks remain as
+FAST PATHS; Partner API activeSubscription(appId, shopId) is the ORACLE.
+Identified follow-ups (M4): (1) resolve shop GID via Admin `{shop{id}}` and use
+activeSubscription(appId, shopId) — stricter than subscribers-connection scan;
+(2) reconcile on app OPEN (not just approval return) so a merchant closing the
+tab before redirect still converges; (3) render pendingUpdate as the upcoming
+plan while retaining current access until effective.
