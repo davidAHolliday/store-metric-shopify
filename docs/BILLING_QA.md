@@ -91,6 +91,19 @@ jubilee purge cascade, CSV RFC-4180 + formula-injection shape).
 
 ## 7. Notes / deviations
 
+- **Billing webhook topic provisioning:** `app/subscriptions/update` is NOT
+  creatable via the REST webhooks API (422 invalid topic — same class as the
+  GDPR topics, M2.6b). It is declared in `shopify.app.toml` (provisioned by
+  `shopify app deploy`) and plan state additionally self-heals via
+  `syncSubscriptionFromShopify()` on every `/app/billing` load and in
+  `afterAuth`, so gating is correct even before the TOML subscription
+  delivers. The route `webhooks.app.subscriptions.update.tsx` consumes the
+  deliveries (verified HMAC-signed, idempotent).
+- **Demo dataset:** the M3 jubilee-trap uninstall test legitimately wiped all
+  metric rows (that is its job); `scripts/seed_demo_dataset.py` re-seeded
+  ~60 orders/60 days via the signed-webhook path and the dashboard view was
+  widened to 30 days (`scripts/set_view_30d.py`). Owner sees ~26 orders /
+  ~$21K consolidated in the Free 30-day window.
 - **Token identity:** the dev offline session carries `userId = NULL` (minted
   via the login-form path), so partition ids resolve to the `shop:<domain>`
   anchor. When a merchant re-authenticates through the embedded/OAuth flow,

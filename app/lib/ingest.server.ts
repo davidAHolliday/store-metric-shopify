@@ -545,8 +545,12 @@ const WEBHOOK_SUBSCRIPTIONS: ReadonlyArray<{ topic: string; path: string }> = [
   { topic: "orders/create", path: "orders/create" },
   { topic: "orders/updated", path: "orders/update" },
   { topic: "refunds/create", path: "refunds/create" },
-  // M3 billing: plan-state self-healing webhook (REST-created, unlike GDPR).
-  { topic: "app/subscriptions/update", path: "app/subscriptions/update" },
+  // app/subscriptions/update (M3 billing) is PLATFORM-MANAGED via
+  // shopify.app.toml — the REST webhook API rejects it (422 invalid topic,
+  // same class as the GDPR topics fix M2.6b), so it must NOT be attempted
+  // here. Plan state additionally self-heals: afterAuth + every /app/billing
+  // load call syncSubscriptionFromShopify() (GraphQL currentAppInstallation),
+  // so gating is correct even before the TOML subscription delivers.
   // GDPR topics (customers/data_request, customers/redact, shop/redact) are
   // PLATFORM-MANAGED via shopify.app.toml — Shopify provisions them at install
   // and the REST webhook API rejects manual creation (404 'topic not found'),

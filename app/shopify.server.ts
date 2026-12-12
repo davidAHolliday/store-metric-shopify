@@ -8,6 +8,7 @@ import {
 import { PrismaSessionStorage } from "@shopify/shopify-app-session-storage-prisma";
 import prisma from "./db.server";
 import { backfillStore } from "./lib/ingest.server";
+import { syncSubscriptionFromShopify } from "./lib/billing.server";
 import { orgIdFor, userIdFromRemixSession } from "./lib/billing";
 
 /** Session → merchant-org partition key (M3; pure resolver in lib/billing). */
@@ -74,8 +75,18 @@ const shopify = shopifyApp({
         const bf = await backfillStore(session.shop, session.accessToken!, {
           merchantOrgId: orgIdForSessionLike(session),
         });
+        // M3: refresh the billing mirror at (re)install — works even before the
+        // TOML-declared app/subscriptions/update subscription delivers, and is
+        // what recreates Free state cleanly after the jubilee purge.
+        let planSync = "skipped";
+        try {
+          const { synced, plan } = await syncSubscriptionFromShopify(session.shop, session.accessToken!);
+          planSync = synced ? `synced(${plan})` : "no-active-sub";
+        } catch (err) {
+          planSync = `failed: ${err instanceof Error ? err.message.slice(0, 80) : "?"}`;
+        }
         console.log(
-          `[afterAuth] ${session.shop}: webhooks registered (sdk) + backfilled ${bf.orders} orders`,
+          `[afterAuth] ${session.shop}: webhooks registered (sdk) + backfilled ${bf.orders} orders + billing ${planSync}`,
         );
       } catch (err) {
         // Never block install completion; the dashboard bootstraps lazily too
