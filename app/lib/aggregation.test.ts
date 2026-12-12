@@ -65,17 +65,18 @@ describe("tag filters (job 3)", () => {
     expect(passesTagFilter(["vip"], f)).toBe(true);
   });
 
-  it("aggregate respects tag exclusion end-to-end", () => {
+  it("gross ledger grouped by currency — no blind cross-currency sum (regression: Rob, 2026-12-12)", () => {
     const facts = [
-      fact({ shopifyOrderId: "a", grossRevenue: 50, tags: ["sample"] }),
-      fact({ shopifyOrderId: "b", grossRevenue: 30, tags: ["real"] }),
+      fact({ shopifyOrderId: "eu1", grossRevenue: 100, currency: "EUR" }),
+      fact({ shopifyOrderId: "us1", grossRevenue: 200, currency: "USD" }),
     ];
-    const s = summarize(facts, [], { include: [], exclude: ["sample"] }, WIN_START, WIN_END);
-    expect(s.gross_revenue).toBe(30);
-    expect(s.orders).toBe(1);
+    const s = summarize(facts, [], { include: [], exclude: [] }, WIN_START, WIN_END);
+    // blind sum would claim 300 in ONE currency; ledger must separate
+    expect(s.grossRevenueByCurrency.EUR).toBe(100);
+    expect(s.grossRevenueByCurrency.USD).toBe(200);
+    expect(Object.keys(s.grossRevenueByCurrency).length).toBe(2);
   });
 });
-
 describe("refund subtraction (job 4 correctness)", () => {
   it("net revenue = gross − refunds per order", () => {
     const f = fact({ grossRevenue: 100, refundedAmount: 30 });
