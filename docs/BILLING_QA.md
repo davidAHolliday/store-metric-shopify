@@ -183,3 +183,15 @@ activeSubscription(appId, shopId) — stricter than subscribers-connection scan;
 (2) reconcile on app OPEN (not just approval return) so a merchant closing the
 tab before redirect still converges; (3) render pendingUpdate as the upcoming
 plan while retaining current access until effective.
+
+## §9 — Token rotation doctrine (DEFINITIVE, observed 2026-12-12)
+expiringOfflineAccessTokens: every store's offline token expires ~1h after the
+LAST app-open FROM THAT STORE'S ADMIN. Consequences:
+- Visited store: token auto-refreshed on each open; reconcile works.
+- Unattended store: token expires; webhooks CONTINUE flowing (no token needed)
+  so live data stays current; history RECONCILE (backfill/rewrite) pauses until
+  someone opens the app from that store's admin once (mints fresh token).
+- The banner system (M3.15) reflects this: fresh-receipt => INFO tone,
+  no-receipt => WARNING tone.
+DO NOT promise silent cross-store token refresh — it contradicts Shopify's
+security model. Product answer = the Reconnect CTA (M4 backlog).
