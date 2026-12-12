@@ -260,7 +260,15 @@ const orgOf = orgIdForSession;
 
 function friendly(err: unknown): string {
   if (err instanceof RestError && err.status === 401) {
-    return "An access token expired during sync. Open the app from that store’s admin once, then press Recalculate.";
+    // M3.15: token expiry is EXPECTED under expiringOfflineAccessTokens — every
+    // store rotates ~hourly and only the visited store refreshes. If facts are
+    // fresh (webhooks still flowing), this is informational, not an error.
+    const anyFreshReceipt = (await prisma.webhookReceipt.count({
+      where: { receivedAt: { gte: new Date(Date.now() - 60 * 60_000) } },
+    })) > 0;
+    return anyFreshReceipt
+      ? "Sync paused for this store — its access token rotated. Live data still updates via webhooks. Open the app from that store’s admin once to enable full history re-sync."
+      : "An access token expired during sync. Open the app from that store’s admin once, then press Recalculate.";
   }
   return err instanceof Error
     ? `Sync trouble: ${err.message.slice(0, 180)}`
