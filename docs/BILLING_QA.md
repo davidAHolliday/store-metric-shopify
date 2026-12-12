@@ -85,9 +85,40 @@ uninstall/reinstall — 10/10 PASS.
 
 ## 6. Unit/CI gates
 
-`tsc` clean · `npm run build` ok · `vitest` **77/77** (billing state
+`tsc` clean · `npm run build` ok · `vitest` **81/81** (billing state
 transitions incl. cancel-grace/trial/refund-window, partition isolation,
-jubilee purge cascade, CSV RFC-4180 + formula-injection shape).
+jubilee purge cascade, CSV RFC-4180 + formula-injection shape, M3.2 hosted
+plan-picker link-out contract).
+
+## 6b. M3.2 — billing model shift: Shopify App Pricing (hosted plan picker)
+
+The app is now enrolled in **Shopify App Pricing** (previously "Managed
+Pricing"): plans (Pro $9.99 w/14-day trial, Scale $19.99) are configured in
+the Partner Dashboard and **Shopify hosts the "Select a plan" page inside the
+admin**. Verified live (Rob approved a Scale upgrade on that page). Under this
+model the Billing API is unavailable — `appSubscriptionCreate` (and
+`appSubscriptionCancel`) are rejected with *"Cannot use Billing API when on
+Shopify App Pricing"* — so:
+
+- **All plan CTAs on `/app/billing` are link-outs** to the documented hosted
+  plan-selection page:
+  `https://admin.shopify.com/store/:store_handle/charges/:app_handle/pricing_plans`
+  (`:app_handle` = `multistore-metrics-dev` from `shopify.app.toml`; helper
+  `hostedPlanPickerUrl()` in `app/lib/billing.ts`).
+- **Upgrade / downgrade** = pick the plan there. **Cancel** = select the Free
+  plan there (Shopify schedules the cancellation for the end of the paid
+  period — same fair-grace outcome as before; `SUBSCRIPTION_CANCELLATION_
+  SCHEDULED` event). No refund-dark-pattern flows; data preservation wording
+  kept in-app.
+- **Kept unchanged and verified working:** app/subscriptions/update webhook →
+  Subscription mirror reduction, gating via `effectivePlan()`, and the
+  self-healing re-sync on every billing-page load (it absorbs the redirect
+  back from the hosted page).
+- Legacy Billing-API code (`requestPlanChange`/`cancelActiveSubscription`)
+  remains in `billing.server.ts` as a documented fallback only; a route-level
+  test pins that `/app/billing` performs **no** Billing API mutation.
+- `scripts/m3_verify_headless.py` updated: an App Pricing rejection counts as
+  the expected model (previously a "blocked" prerequisite).
 
 ## 7. Notes / deviations
 

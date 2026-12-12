@@ -193,6 +193,13 @@ const SUB_CREATE_MUTATION = `
 `;
 
 /**
+ * DEPRECATED under Shopify App Pricing (M3.2): the Billing API mutations this
+ * performs (appSubscriptionCreate) are rejected with "Cannot use Billing API
+ * when on Shopify App Pricing". Kept ONLY as the documented Billing-API
+ * fallback should the app ever leave App Pricing. Live plan changes are
+ * link-outs to Shopify's hosted plan picker (hostedPlanPickerUrl in
+ * ../lib/billing) followed by the webhook + re-sync machinery below.
+ *
  * Start a plan change: returns the Shopify-hosted confirmationUrl the merchant
  * approves on. Until they approve, the CURRENT plan keeps governing the app
  * (status PENDING checkout row carries no entitlement change).
@@ -252,6 +259,13 @@ const SUB_CANCEL_MUTATION = `
 `;
 
 /**
+ * DEPRECATED under Shopify App Pricing (M3.2): cancelling happens when the
+ * merchant selects the Free plan on Shopify's hosted plan picker (that
+ * schedules the cancellation; the app/subscriptions/update webhook carries
+ * the outcome). The Billing API appSubscriptionCancel used here is rejected
+ * with "Cannot use Billing API when on Shopify App Pricing". Kept only as
+ * the Billing-API fallback.
+ *
  * Cancel the active subscription. Proration is FALSE — the merchant pays for
  * the cycle they started and KEEPS ACCESS until currentPeriodEnd (fair-grace,
  * spec quality gate "refund-before-period-end" / no surprise losses).

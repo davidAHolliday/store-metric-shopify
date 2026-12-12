@@ -481,3 +481,31 @@ export function csvFilename(prefix: string, nowIso: string): string {
   const stamp = nowIso.slice(0, 10).replace(/-/g, "");
   return `${prefix}-${stamp}.csv`;
 }
+
+// ---------------------------------------------------------------------------
+// Hosted plan-picker linkage (M3.2 — Shopify App Pricing model)
+//
+// The app is enrolled in Shopify App Pricing (plans configured in the Partner
+// Dashboard; Shopify hosts the "Select a plan" page inside the admin). Under
+// this model the Billing API mutations (appSubscriptionCreate /
+// appSubscriptionCancel) are REJECTED with "Cannot use Billing API when on
+// Shopify App Pricing" — so every upgrade/downgrade/cancel is a LINK OUT to
+// Shopify's hosted plan selection page, where approving a plan or switching
+// back to the Free plan schedules the change; the app learns the outcome via
+// the app/subscriptions/update webhook + re-sync (unchanged).
+//
+// Documented URL pattern (shopify.dev/docs/apps/launch/billing/shopify-app-
+// pricing):
+//   https://admin.shopify.com/store/:store_handle/charges/:app_handle/pricing_plans
+// ---------------------------------------------------------------------------
+
+/** The `handle` from shopify.app.toml — equals the :app_handle URL segment. */
+export const SHOPIFY_APP_HANDLE = "multistore-metrics-dev";
+
+/** Deep link to Shopify's hosted plan selection page for this shop. */
+export function hostedPlanPickerUrl(shop: string): string {
+  const storeHandle = shop.trim().replace(/\.myshopify\.com\/?$/i, "");
+  return `https://admin.shopify.com/store/${encodeURIComponent(
+    storeHandle,
+  )}/charges/${SHOPIFY_APP_HANDLE}/pricing_plans`;
+}

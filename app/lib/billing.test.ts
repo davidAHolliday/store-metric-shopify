@@ -5,8 +5,12 @@
  * ALL pure — no Prisma/network, mirroring the M2 aggregation test style.
  */
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   PLANS,
+  SHOPIFY_APP_HANDLE,
   billingEventFromWebhook,
   clampHistoryWindow,
   csvCell,
@@ -15,6 +19,7 @@ import {
   gateConnectStore,
   gateCsvExport,
   gateTagFilter,
+  hostedPlanPickerUrl,
   isAtLeast,
   planOf,
   proTrialStart,
@@ -26,6 +31,61 @@ import {
 
 const NOW = "2026-12-12T10:00:00.000Z";
 const DAY = 86400_000;
+
+// ---------------------------------------------------------------------------
+// M3.2 — Shopify App Pricing: hosted plan-picker linkage
+// ---------------------------------------------------------------------------
+
+describe("hostedPlanPickerUrl — Shopify App Pricing link-out (M3.2)", () => {
+  it("builds the documented hosted plan-selection URL from the shop domain", () => {
+    expect(SHOPIFY_APP_HANDLE).toBe("multistore-metrics-dev");
+    expect(hostedPlanPickerUrl("research-engine.myshopify.com")).toBe(
+      "https://admin.shopify.com/store/research-engine/charges/multistore-metrics-dev/pricing_plans",
+    );
+  });
+
+  it("tolerates bare store handles, trailing slashes and stray whitespace", () => {
+    expect(hostedPlanPickerUrl("bare-shop")).toBe(
+      "https://admin.shopify.com/store/bare-shop/charges/multistore-metrics-dev/pricing_plans",
+    );
+    expect(hostedPlanPickerUrl("bare-shop.myshopify.com/")).toBe(
+      "https://admin.shopify.com/store/bare-shop/charges/multistore-metrics-dev/pricing_plans",
+    );
+    expect(hostedPlanPickerUrl("  spaced-shop.myshopify.com ")).toBe(
+      "https://admin.shopify.com/store/spaced-shop/charges/multistore-metrics-dev/pricing_plans",
+    );
+  });
+
+  it("encodes hostile store handles so the URL stays single-segment", () => {
+    expect(hostedPlanPickerUrl("evil/path")).not.toContain("store/evil/path");
+    expect(hostedPlanPickerUrl("evil/path")).toContain("store/evil%2Fpath/charges");
+  });
+
+  it("the upgrade CTA is a HOSTED LINK-OUT — the billing route performs no Billing API mutation", () => {
+    // Under App Pricing, appSubscriptionCreate/appSubscriptionCancel are
+    // rejected ("Cannot use Billing API when on Shopify App Pricing"); the
+    // route must send the merchant to Shopify's hosted plan page instead.
+    const routeSrc = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), "../routes/app.billing.tsx"),
+      "utf8",
+    );
+    expect(routeSrc).toContain("hostedPlanPickerUrl");
+    expect(routeSrc).toContain("planPickerUrl");
+    for (const forbidden of [
+      "appSubscriptionCreate",
+      "requestPlanChange",
+      "cancelActiveSubscription",
+      "request-plan",
+      "cancel-subscription",
+    ]) {
+      expect(routeSrc).not.toContain(forbidden);
+    }
+    // And the picker URL itself never smuggles in an API endpoint.
+    const url = hostedPlanPickerUrl("research-engine.myshopify.com");
+    expect(url.startsWith("https://admin.shopify.com/")).toBe(true);
+    expect(url).toMatch(/\/charges\/[\w.-]+\/pricing_plans$/);
+  });
+});
 
 describe("plan capability matrix (spec §Tech requirements)", () => {
   it("Free: 1 store, 30-day history, no pro features", () => {

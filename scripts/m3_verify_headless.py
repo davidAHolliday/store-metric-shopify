@@ -2,13 +2,19 @@
 """
 M3 headless billing verification (API-level, test-mode).
 
-Unpublished apps are in Shopify billing TEST mode automatically; this script
-exercises the full purchase lifecycle WITHOUT any browser:
+Updated for the M3.2 billing-model shift: the app is enrolled in Shopify App
+Pricing, so the Billing API mutations (appSubscriptionCreate /
+appSubscriptionCancel) are REJECTED with "Cannot use Billing API when on
+Shopify App Pricing" — plan selection happens on Shopify's hosted plan page
+(admin.shopify.com/store/:store/charges/:app_handle/pricing_plans). This
+script therefore verifies:
 
-  1. appSubscriptionCreate  (Pro, 14-day trial, test charge)  -> confirmationUrl
+  1. appSubscriptionCreate  → expected REJECTION (App Pricing model) or, on
+     legacy setups, a test-mode confirmationUrl
   2. simulated app/subscriptions/update webhook (ACTIVE)      -> local row ACTIVE/PRO
   3. webhook replay                                           -> idempotent
-  4. appSubscriptionCancel (prorate:false)                    -> remote CANCELLED
+  4. appSubscriptionCancel → expected REJECTION (cancel = pick Free plan on
+     the hosted page) or, on legacy setups, a remote CANCELLED
   5. simulated CANCELLED webhook                              -> CANCEL_PENDING (grace)
   6. simulated EXPIRED webhook                                -> back to FREE
 
@@ -168,8 +174,13 @@ def main():
         errs = data.get("userErrors") or []
         sub = data.get("appSubscription") or {}
         confirm = data.get("confirmationUrl")
-        check("appSubscriptionCreate accepted", not errs and bool(confirm),
-              "; ".join(e["message"] for e in errs))
+        reject_msg = "; ".join(e["message"] for e in errs)
+        if errs and "cannot use the billing api" in reject_msg.lower() and "app pricing" in reject_msg.lower():
+            check("appSubscriptionCreate → expected App Pricing rejection", True,
+                  "App Pricing model: Shopify hosts plan selection "
+                  "(admin .../charges/multistore-metrics-dev/pricing_plans).")
+        else:
+            check("appSubscriptionCreate accepted", not errs and bool(confirm), reject_msg)
         check("test-mode charge", sub.get("test") is True,
               f"test={sub.get('test')} status={sub.get('status')}")
         sub_gid = sub.get("id", "")
@@ -181,11 +192,17 @@ def main():
               f"plan={r and r['plan']} status={r and r['status']}")
     except RuntimeError as e:
         msg = str(e)
-        if "cannot use the Billing API" in msg:
-            check("appSubscriptionCreate accepted", False,
-                  "Partner-app distribution not set to Public "
-                  "(Rob: Partner dashboard -> Distribution -> AppStore/Public). "
-                  "Continuing with simulated approval webhook.", blocked=True)
+        if "cannot use the billing api" in msg.lower():
+            if "app pricing" in msg.lower():
+                check("appSubscriptionCreate → expected App Pricing rejection", True,
+                      "App Pricing model: Shopify hosts plan selection "
+                      "(admin .../charges/multistore-metrics-dev/pricing_plans); "
+                      "continuing with simulated approval webhook.")
+            else:
+                check("appSubscriptionCreate accepted", False,
+                      "Partner-app distribution not set to Public "
+                      "(Rob: Partner dashboard -> Distribution -> AppStore/Public). "
+                      "Continuing with simulated approval webhook.", blocked=True)
             sub_gid = "gid://shopify/AppSubscription/424242"
         else:
             raise
@@ -217,13 +234,18 @@ def main():
         data = graphql_or_die(shop, token, SUB_CANCEL, {"id": sub_gid}, "appSubscriptionCancel")
         errs = data.get("userErrors") or []
         remote = data.get("appSubscription") or {}
-        remote_ok = not errs and remote.get("status") == "CANCELLED"
-        check("remote cancel accepted", remote_ok,
-              f"status={remote.get('status')} errs={errs}")
+        remote_errs = "; ".join(e["message"] for e in errs)
+        if errs and "cannot use the billing api" in remote_errs.lower() and "app pricing" in remote_errs.lower():
+            check("remote cancel → expected App Pricing rejection", True,
+                  "Cancel = merchant selects the Free plan on Shopify's hosted plan page.")
+        else:
+            check("remote cancel accepted", not errs and remote.get("status") == "CANCELLED",
+                  f"status={remote.get('status')} errs={remote_errs}")
     except RuntimeError as e:
-        if "cannot use the Billing API" in str(e):
-            check("remote cancel accepted", False,
-                  "Same Partner-app distribution prerequisite (see step 1).", blocked=True)
+        if "cannot use the billing api" in str(e).lower():
+            check("remote cancel → expected App Pricing rejection", "app pricing" in str(e).lower(),
+                  "App Pricing model: cancel = merchant selects the Free plan on "
+                  "Shopify's hosted plan page (schedules cancellation).")
         else:
             raise
 
