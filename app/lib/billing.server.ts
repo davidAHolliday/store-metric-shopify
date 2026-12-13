@@ -380,6 +380,7 @@ export async function syncSubscriptionFromShopify(
   shop: string,
   accessToken: string,
 ): Promise<{ synced: boolean; plan: PlanName }> {
+  console.log(`[sync] ${shop}: token ${accessToken.slice(0,14)}…, expires-check at call time (mirrored sessions rotate hourly)`);
   const remotes = await fetchActiveSubscriptions(shop, accessToken);
   const running = remotes.filter((r) =>
     ["ACTIVE", "ACCEPTED", "TRIAL"].includes(String(r.status ?? "").toUpperCase()),
