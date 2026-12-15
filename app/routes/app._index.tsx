@@ -127,7 +127,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       }
     } catch (err) {
       webhookCheckedAt.delete(shop); // failed check retries on the NEXT load
-      bootstrapErrors.push(friendly(err));
+      bootstrapErrors.push(friendly(err, await freshWebhookReceipts()));
     }
     try {
       const mine = await prisma.store.findUnique({ where: { shop } });
@@ -139,7 +139,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         else await reconcileIfStale(shop, session.accessToken);
       }
     } catch (err) {
-      bootstrapErrors.push(friendly(err));
+      bootstrapErrors.push(friendly(err, await freshWebhookReceipts()));
     }
   } else {
     bootstrapErrors.push(
@@ -224,7 +224,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       }),
     )));
   } catch (err) {
-    computeError = friendly(err);
+    computeError = friendly(err, await freshWebhookReceipts());
   }
 
   // Consolidated = elementwise sum of per-store summaries (already filtered).
@@ -258,14 +258,23 @@ function appUrl(): string {
 /** Session → merchant-org partition key (delegates to the shared resolver). */
 const orgOf = orgIdForSession;
 
-function friendly(err: unknown): string {
+
+async function freshWebhookReceipts(): Promise<boolean> {
+  try {
+    return (await prisma.webhookReceipt.count({
+      where: { receivedAt: { gte: new Date(Date.now() - 60 * 60_000) } },
+    })) > 0;
+  } catch {
+    return false;
+  }
+}
+
+function friendly(err: unknown, anyFreshReceipt = false): string {
   if (err instanceof RestError && err.status === 401) {
     // M3.15: token expiry is EXPECTED under expiringOfflineAccessTokens — every
     // store rotates ~hourly and only the visited store refreshes. If facts are
     // fresh (webhooks still flowing), this is informational, not an error.
-    const anyFreshReceipt = (await prisma.webhookReceipt.count({
-      where: { receivedAt: { gte: new Date(Date.now() - 60 * 60_000) } },
-    })) > 0;
+    // (freshness computed by caller — helper stays sync for action-path reuse)
     return anyFreshReceipt
       ? "Sync paused for this store — its access token rotated. Live data still updates via webhooks. Open the app from that store’s admin once to enable full history re-sync."
       : "An access token expired during sync. Open the app from that store’s admin once, then press Recalculate.";
@@ -343,7 +352,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         message: `${store.shop}: ${result.ordersRefreshed} order(s) rechecked. ${result.driftDetail}.`,
       });
     } catch (err) {
-      return json({ ok: false, message: `${store.shop}: ${friendly(err)}` });
+      return json({ ok: false, message: `${store.shop}: ${friendly(err, await freshWebhookReceipts())}` });
     }
   }
 
