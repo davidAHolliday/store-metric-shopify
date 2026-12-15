@@ -4,7 +4,7 @@
 name = "MultiStore Metrics (dev)"
 handle = "multistore-metrics-dev"
 client_id = "f16765ee100f95f1995e1bf16949923b"
-application_url = "https://zoning-cultural-regards-wage.trycloudflare.com"
+application_url = "https://metrics.southsidebigburrito.com"
 embedded = true
 
 [access_scopes]
@@ -13,7 +13,7 @@ scopes = "read_orders,read_products"
 
 [auth]
 redirect_urls = [
-  "https://zoning-cultural-regards-wage.trycloudflare.com/auth/callback",
+  "https://metrics.southsidebigburrito.com/auth/callback",
 ]
 
 [webhooks]
