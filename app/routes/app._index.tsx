@@ -94,7 +94,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     // M3.10: approval returns reconcile IMMEDIATELY (bypass freshness gate) —
     // the hosted picker just changed server truth; a fresh local row may still
     // read "FREE" for 10 minutes otherwise (observed by Rob 2026-12-12).
-    if ((stale || returnedFromApproval) && session.accessToken) {
+    // M4.13 (Rob QA 2026-12-15): freshness gate is NOT enough — a mirror row
+    // touched BEFORE the merchant approved (e.g. a sync 5 min prior) stays
+    // "fresh" while wrong, so the dashboard renders a stale plan indefinitely
+    // until the billing page forces a sync. Reproduced in QA: forced FREE row
+    // + dashboard load kept FREE. Cure: sync on EVERY dashboard load (single
+    // cheap GraphQL call; webhook remains the fast path, this is correctness).
+    if (session.accessToken) {
       await syncSubscriptionFromShopify(shop, session.accessToken);
     }
   } catch {
