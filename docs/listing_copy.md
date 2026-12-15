@@ -31,8 +31,8 @@ Counts never reset and every card shows its last-sync time, so you always know t
 - Phone: (optional — skip; never hurts: 956-926-9082)
 
 ## Resources
-- Privacy policy URL: `https://diamond-centuries-joel-singh.trycloudflare.com/privacy` (LIVE since M4.2 — page served by the app)
-- Terms of service URL: `https://diamond-centuries-joel-singh.trycloudflare.com/terms` (LIVE)
+- Privacy policy URL: `https://metrics.southsidebigburrito.com/privacy` (LIVE since M4.2 — page served by the app)
+- Terms of service URL: `https://metrics.southsidebigburrito.com/terms` (LIVE)
 - FAQ / Changelog / Tutorial / Docs: leave optional blank for now
 - Feature media + screenshots: `assets/doctech-icon-1200.png`, `assets/screenshots/s1..s3.png`, `assets/screenshots/feature-media-1600x900.png` (M4.7), manifest in `docs/LISTING_READY.md`
 
