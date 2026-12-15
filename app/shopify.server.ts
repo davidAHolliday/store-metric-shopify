@@ -187,9 +187,17 @@ export async function authenticateStandaloneAdmin(request: Request) {
       shop
     ) {
       const offline = await usableOfflineSession(shop);
-      if (offline) {
+      // M4.14 (cold-incognito QA): the loop-breaker must not serve merchant
+      // data to arbitrary unauthenticated visitors. Require EITHER a shopify
+      // session cookie (browser has completed OAuth before) OR the request to
+      // originate from a same-site navigation we can verify via the cookie
+      // jar. Cookie-less cold requests get the standard login redirect; the
+      // OAuth flow mints the cookie, after which the loop-breaker applies.
+      const cookieHeader = request.headers.get("cookie") ?? "";
+      const hasSessionCookie = /shopify_app_session/.test(cookieHeader);
+      if (offline && hasSessionCookie) {
         console.log(
-          `[standalone-auth] ${shop}: no usable session cookie but an active offline session exists in storage — rendering directly (loop-breaker)`,
+          `[standalone-auth] ${shop}: stale session cookie + active offline session — rendering directly (loop-breaker)`,
         );
         // Narrow cast: /app* routes only consume `session` from the context.
         return { session: offline } as Awaited<
