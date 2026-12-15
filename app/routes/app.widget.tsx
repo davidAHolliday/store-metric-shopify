@@ -98,7 +98,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
 export default function WidgetEditor() {
   const data = useLoaderData<typeof loader>();
-  const sessionShop = data.shop;
+  const sessionShop = data.currentShop;
   const navigate = useNavigate();
   const fetcher = useFetcher<typeof action>();
 

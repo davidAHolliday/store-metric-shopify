@@ -48,6 +48,13 @@ export default function App() {
 
   return (
     <AppProvider isEmbeddedApp={isEmbeddedApp} apiKey={apiKey}>
+      {/* M4.15b: standalone fallback — <ui-nav-menu> renders unstyled custom
+          elements, collapsing nav links into a run-on line. Give the anchors
+          real spacing in both modes (embedded chrome ignores this harmlessly). */}
+      <style>{`
+        ui-nav-menu { display: flex; flex-wrap: wrap; gap: 20px; padding: 12px 24px; }
+        ui-nav-menu a { margin-right: 8px; white-space: nowrap; }
+      `}</style>
       <NavMenu>
         <Link to={`/app${q}`} rel="home">
           Dashboard

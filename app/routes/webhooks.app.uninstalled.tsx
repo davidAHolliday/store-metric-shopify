@@ -1,4 +1,5 @@
 import type { ActionFunctionArgs } from "@remix-run/node";
+import { requestFromTrustedShopifyIp } from "../lib/security.server";
 import { authenticate } from "../shopify.server";
 import { purgeAllDataForUninstall } from "../lib/ingest.server";
 import db from "../db.server";
@@ -20,6 +21,12 @@ import db from "../db.server";
  * afterAuth backfill then seeds fresh facts.
  */
 export const action = async ({ request }: ActionFunctionArgs) => {
+  // M4.15: enforced IP restrictions (App Store security requirement) —
+  // accept webhook intake only from Shopify's published source ranges.
+  if (!requestFromTrustedShopifyIp(request)) {
+    console.warn(`[security] webhook rejected — source IP not in Shopify ranges`);
+    return new Response("Forbidden", { status: 403 });
+  }
   const { shop, session, topic } = await authenticate.webhook(request);
 
   console.log(`Received ${topic} webhook for ${shop}`);
