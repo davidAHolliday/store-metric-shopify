@@ -49,16 +49,18 @@ ORDER_PLANS = {
         (["retail", "online"], 2, 20),
     ],
     "putaway-api-preview-test.myshopify.com": [
-        (["retail", "in-store"], 1, 1),
-        (["wholesale"], 2, 3),
-        (["retail", "online"], 1, 5),
-        (["corporate", "delivery"], 2, 7),
-        (["retail", "pickup"], 3, 9),
-        (["sample"], 1, 11),
-        (["wholesale", "pickup"], 1, 13),
-        (["retail", "in-store"], 2, 15),
-        (["retail", "online"], 1, 17),
-        (["catering", "delivery"], 1, 19),
+        (["wholesale"], 12, 1),
+        (["catering", "delivery"], 8, 2),
+        (["corporate"], 15, 3),
+        (["wholesale", "pickup"], 10, 5),
+        (["retail", "in-store"], 2, 7),
+        (["catering", "corporate"], 20, 9),
+        (["wholesale"], 14, 11),
+        (["retail", "online"], 3, 13),
+        (["corporate", "delivery"], 18, 15),
+        (["wholesale", "delivery"], 9, 17),
+        (["catering", "pickup"], 25, 19),
+        (["retail", "in-store"], 4, 20),
     ],
 }
 
@@ -112,9 +114,12 @@ def make_order(shop, token, variant_ids, tags, days_ago):
     created = time.strftime("%Y-%m-%dT%H:%M:%S-06:00", time.gmtime(time.time() - days_ago * 86400))
     items = []
     titles = list(variant_ids)
-    for k in range(max(1, len(tags)) if False else 1 + (days_ago % 2)):
+    # quantity scales with plan line (bigger for wholesale/catering/corporate)
+    big = any(t in ("wholesale", "catering", "corporate") for t in tags)
+    base_qty = 3 if big else 1
+    for k in range(max(1, len(tags) // 2 + 1)):
         title = titles[(days_ago + k) % len(titles)]
-        items.append({"variant_id": variant_ids[title], "quantity": 1 + (days_ago + k) % 3})
+        items.append({"variant_id": variant_ids[title], "quantity": base_qty + k})
     return api(shop, token, "POST", "orders.json", {
         "order": {
             "line_items": items,
