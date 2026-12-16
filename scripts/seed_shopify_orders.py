@@ -112,7 +112,7 @@ def ensure_products(shop, token):
     ids = {}
     for title, price in PRODUCTS:
         if title in have:
-            ids[title] = have[title]["variants"][0]["admin_graphql_api_id"] or have[title]["variants"][0]["id"]
+            ids[title] = have[title]["variants"][0]["id"]  # REST numeric id (orders.json requirement)
             continue
         res = api(shop, token, "POST", "products.json", {
             "product": {"title": title, "status": "active",
