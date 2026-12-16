@@ -34,7 +34,10 @@ Counts never reset and every card shows its last-sync time, so you always know t
 - Privacy policy URL: `https://metrics.southsidebigburrito.com/privacy` (LIVE since M4.2 — page served by the app)
 - Terms of service URL: `https://metrics.southsidebigburrito.com/terms` (LIVE)
 - FAQ / Changelog / Tutorial / Docs: leave optional blank for now
-- Feature media + screenshots: `assets/doctech-icon-1200.png`, `assets/screenshots/s1..s3.png`, `assets/screenshots/feature-media-1600x900.png` (M4.7), manifest in `docs/LISTING_READY.md`
+- App icon: `assets/listing-final/app-icon-1200.png` (paw-trend logo)
+- Screenshots (upload order): `assets/listing-final/s1-consolidated.png` (hero w/ chart), `s2-drilldown.png`, `s3-stores.png`, `s4-billing.png`, `s5-widget.png`
+- Alternates: `s6-widget-themed.png` (white-label proof), `s7-drilldown-detail.png`
+- All real product captures, 1600px+ (M4.17)
 
 ## Pricing details
 - Public plan 1: **Free** — "1 store, 30-day history, standard dashboard"
