@@ -34,6 +34,23 @@ PRODUCTS = [
 ]
 
 ORDER_PLANS = {
+    "research-engine.myshopify.com": [
+        (["retail", "online"], 2, 1),
+        (["wholesale"], 10, 2),
+        (["retail", "in-store"], 3, 3),
+        (["catering", "delivery"], 6, 4),
+        (["retail", "pickup"], 2, 6),
+        (["corporate"], 12, 8),
+        (["wholesale", "delivery"], 8, 10),
+        (["retail", "online"], 4, 12),
+        (["catering", "corporate"], 18, 14),
+        (["retail", "in-store"], 5, 15),
+        (["wholesale", "pickup"], 9, 16),
+        (["sample"], 1, 17),
+        (["retail", "online"], 3, 18),
+        (["catering", "pickup"], 15, 19),
+        (["wholesale"], 11, 20),
+    ],
     "test-store-basic-ajkorlqy.myshopify.com": [
         (["retail", "online"], 2, 1),
         (["retail", "in-store"], 1, 2),
