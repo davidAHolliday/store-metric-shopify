@@ -94,5 +94,4 @@ PASTE BETWEEN THESE LINES"
 ### Fields to leave EMPTY (optional) — skipped intentionally
 Demo URL, Video + thumbnail, mobile/POS screenshots, Analytics/Pixel IDs, FAQ/Changelog/Tutorial/Docs links, Support portal, Developer website, pricing-info URL.
 
-### Reminder screenshots (needs 3 desktop, 1600×900)
-Shoot from the populated dashboard (the seeded $46K dataset): (1) consolidated cards, (2) store drilldown + daily table, (3) tag filter in action. Crop browser chrome. I can compose these PNGs from our HTML on the VM in 2 minutes when you reach that field — say the word.
+### Screenshots: DONE (M4.17 — real captures in assets/listing-final/, zipped & delivered)
