@@ -60,6 +60,7 @@ import {
   CsvDownloadButtons,
   type StoreView,
 } from "../components/dashboard-ui";
+import { RevenueChart } from "../components/revenue-chart";
 
 const VIEW_NAME = "dashboard";
 const MYSHOP_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
@@ -294,6 +295,23 @@ function consolidate(storeViews: StoreView[]) {
   const acc = { orders: 0, units: 0, gross_revenue: 0, net_revenue: 0 };
   const byCurrency: Record<string, number> = {};
   const grossByCurrency: Record<string, number> = {};
+  // M4.16: merged daily series for the consolidated revenue chart. Multi-
+  // currency doctrine: rows carry each day's NATIVE mixed total summed across
+  // stores — the chart's currency label follows the dominant currency (same
+  // convention as SummaryCards hint). Never converted, only grouped.
+  const dailyByDay = new Map<string, { orders: number; units: number; netRevenue: number }>();
+  for (const sv of storeViews) {
+    for (const d of sv.daily) {
+      const row = dailyByDay.get(d.day) ?? { orders: 0, units: 0, netRevenue: 0 };
+      row.orders += d.orders;
+      row.units += d.units;
+      row.netRevenue = +(row.netRevenue + d.netRevenue).toFixed(2);
+      dailyByDay.set(d.day, row);
+    }
+  }
+  const dailyMerged = [...dailyByDay.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([day, r]) => ({ day, ...r }));
   for (const sv of storeViews) {
     acc.orders += sv.summary.orders;
     acc.units += sv.summary.units;
@@ -306,7 +324,7 @@ function consolidate(storeViews: StoreView[]) {
       byCurrency[cur] = +((byCurrency[cur] ?? 0) + amt).toFixed(2);
     }
   }
-  return { ...acc, netRevenueByCurrency: byCurrency, grossRevenueByCurrency: grossByCurrency };
+  return { ...acc, netRevenueByCurrency: byCurrency, grossRevenueByCurrency: grossByCurrency, dailyMerged };
 }
 
 // ---------------------------------------------------------------------------
@@ -522,7 +540,25 @@ export default function Dashboard() {
                   {consolidated && consolidated.orders === 0 && consolidated.units === 0 ? (
                     <EmptyRangeNotice />
                   ) : consolidated ? (
-                    <SummaryCards summary={consolidated} primaryCurrency={primaryCurrency} />
+                    <>
+                      <SummaryCards summary={consolidated} primaryCurrency={primaryCurrency} />
+                      {consolidated.dailyMerged && consolidated.dailyMerged.length > 0 && (
+                        <div style={{
+                          background: "#ffffff", borderRadius: 12, padding: "16px 20px",
+                          border: "1px solid #e3e8ee", marginTop: 16,
+                        }}>
+                          <div style={{ fontSize: 15, fontWeight: 600, color: "#1f2b3f", marginBottom: 8 }}>
+                            Net revenue by day{primaryCurrency ? ` (${primaryCurrency})` : ""}
+                          </div>
+                          <RevenueChart rows={consolidated.dailyMerged} currency={primaryCurrency} />
+                          {Object.keys(consolidated.netRevenueByCurrency ?? {}).length > 1 && (
+                            <div style={{ fontSize: 12, color: "#8a9bb0", marginTop: 6 }}>
+                              Mixed-currency stores are summed natively per day — grouped, never converted.
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </>
                   ) : null}
                 </div>
               </Card>

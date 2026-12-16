@@ -239,3 +239,45 @@ describe("drift detection (job 5: nightly reconciliation)", () => {
     expect(netDrift!.derived).toBe(70);
   });
 });
+
+// M4.16 — revenue chart SVG generation (regression: chart feature, pre-submission QA)
+import { revenueChartSvg } from "../components/revenue-chart";
+
+describe("revenueChartSvg", () => {
+  const rows = [
+    { day: "2026-12-01", orders: 2, units: 3, netRevenue: 100 },
+    { day: "2026-12-02", orders: 1, units: 1, netRevenue: 250.5 },
+    { day: "2026-12-03", orders: 4, units: 6, netRevenue: 80 },
+  ];
+
+  it("renders a bar per day with data", () => {
+    const svg = revenueChartSvg(rows, "USD");
+    expect((svg.match(/<rect /g) || []).length).toBe(3);
+    expect(svg).toContain("Dec 1");
+    expect(svg).toContain("Dec 3");
+  });
+
+  it("scales y-axis to a nice max above the largest value", () => {
+    const svg = revenueChartSvg(rows, "USD");
+    expect(svg).toContain("USD 500"); // niceMax(250.5): step ladder 100/200/250/500/1000 → 500
+  });
+
+  it("handles empty data with a friendly message", () => {
+    const svg = revenueChartSvg([], "USD");
+    expect(svg).toContain("No revenue");
+    expect((svg.match(/<rect /g) || []).length).toBe(0);
+  });
+
+  it("handles single day", () => {
+    const svg = revenueChartSvg([rows[0]], "USD");
+    expect((svg.match(/<rect /g) || []).length).toBe(1);
+  });
+
+  it("never yields negative bar heights", () => {
+    const svg = revenueChartSvg(
+      rows.map((r) => ({ ...r, netRevenue: -50 })),
+      "USD",
+    );
+    expect(svg).not.toMatch(/height="-/);
+  });
+});
