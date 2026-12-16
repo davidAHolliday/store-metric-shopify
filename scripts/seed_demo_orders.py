@@ -111,12 +111,12 @@ def seed_store(shop, plan):
         return False
     print(f"== seeding {shop}")
     # create products (idempotency: skip if title exists)
-    existing = {p["title"]: p for p in
-        (api_post := None) or json.loads(subprocess.run(["curl","-s","--max-time","15",
-            f"https://{shop}/admin/api/2026-10/products.json?limit=50",
-            "-H", f"X-Shopify-Access-Token: {fresh_token(shop)}"],
-            capture_output=True, text=True).stdout or "{}").get("products", [])} \
-        if True else {}
+    raw = subprocess.run(["curl","-s","--max-time","15",
+        f"https://{shop}/admin/api/2026-10/products.json?limit=50",
+        "-H", f"X-Shopify-Access-Token: {fresh_token(shop)}"],
+        capture_output=True, text=True).stdout or "{}"
+    plist = json.loads(raw).get("products", [])
+    existing = {p["title"]: p for p in plist}
     variants = {}
     for title, price in PRODUCTS:
         if title in existing:
