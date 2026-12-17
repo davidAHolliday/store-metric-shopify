@@ -135,27 +135,6 @@ export class RestError extends Error {
   }
 }
 
-async function restGet(
-  shop: string,
-  path: string,
-  accessToken: string,
-  query?: Record<string, string>,
-): Promise<unknown> {
-  const url = new URL(ORDERS_ENDPOINT(shop, path));
-  for (const [k, v] of Object.entries(query ?? {})) url.searchParams.set(k, v);
-  const res = await fetch(url, {
-    headers: {
-      "X-Shopify-Access-Token": accessToken,
-      Accept: "application/json",
-      "User-Agent": "MultiStoreMetrics-MVP/1.0",
-    },
-  });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new RestError(res.status, `${path} → ${res.status}: ${body.slice(0, 300)}`);
-  }
-  return res.json();
-}
 
 function nextPageFromLink(linkHeader: string | null): string | null {
   if (!linkHeader) return null;
@@ -174,29 +153,10 @@ export async function fetchOrdersPages(
   accessToken: string,
   updatedSinceIso?: string,
 ): Promise<RestOrder[]> {
-  const orders: RestOrder[] = [];
-  const first = new URL(ORDERS_ENDPOINT(shop, "orders.json"));
-  first.searchParams.set("status", "any");
-  first.searchParams.set("limit", "250");
-  first.searchParams.set(
-    "fields",
-    "id,created_at,updated_at,total_price,currency,tags,test,cancelled_at,line_items,refunds",
-  );
-  if (updatedSinceIso) first.searchParams.set("updated_at_min", updatedSinceIso);
-  let next: string | null = first.toString();
-  for (let page = 0; page < MAX_PAGES && next; page++) {
-    const res = await fetch(next, {
-      headers: { "X-Shopify-Access-Token": accessToken, Accept: "application/json" },
-    });
-    if (!res.ok) {
-      const body = await res.text();
-      throw new RestError(res.status, `orders.json → ${res.status}: ${body.slice(0, 300)}`);
-    }
-    const json = (await res.json()) as { orders?: RestOrder[] };
-    orders.push(...(json.orders ?? []));
-    next = nextPageFromLink(res.headers.get("Link"));
-  }
-  return orders;
+  // M4.21: GraphQL-only (req 2.2.4). REST implementation removed; the GraphQL
+  // twin returns the same RestOrder interchange shape.
+  const { fetchOrdersPagesGql } = await import("./orders-graphql.server");
+  return fetchOrdersPagesGql(shop, accessToken, updatedSinceIso);
 }
 
 // ---------- store registry --------------------------------------------------
@@ -560,33 +520,45 @@ const WEBHOOK_SUBSCRIPTIONS: ReadonlyArray<{ topic: string; path: string }> = [
   // so they must NOT be in this runtime list (banner-noise bug, M2.6b).
 ];
 
-/** Ensure all M2 webhook topics are subscribed at the current app URL. */
+/** Ensure all M2 webhook topics are subscribed at the current app URL (GraphQL). */
 export async function ensureWebhooks(shop: string, accessToken: string, appUrl: string) {
   const base = `${appUrl}/webhooks/`;
-  const current = (await restGet(shop, "webhooks.json", accessToken)) as {
-    webhooks?: Array<{ topic?: string; address?: string }>;
-  };
+  const { adminGraphql } = await import("./billing.server");
+  // list existing (GraphQL webhookSubscriptions)
+  const listQ = `query { webhookSubscriptions(first: 50) { edges { node { topic endpoint { __typename ... on WebhookHttpEndpoint { callbackUrl } } } } } }`;
+  const listed = await adminGraphql<{
+    webhookSubscriptions: { edges: Array<{ node: { topic: string; endpoint: { callbackUrl?: string } } }> };
+  }>(shop, accessToken, listQ);
   const have = new Set(
-    (current.webhooks ?? []).map((w) => `${w.topic}@${w.address}`.toLowerCase()),
+    (listed.webhookSubscriptions?.edges ?? []).map((e) =>
+      `${String(e.node.topic).toLowerCase()}@${(e.node.endpoint as { callbackUrl?: string })?.callbackUrl ?? ""}`.toLowerCase(),
+    ),
   );
-  const missing = WEBHOOK_SUBSCRIPTIONS.filter(
-    (s) => !have.has(`${s.topic}@${base}${s.path}`.toLowerCase()),
-  );
-  for (const s of missing) {
-    const res = await fetch(ORDERS_ENDPOINT(shop, "webhooks.json"), {
-      method: "POST",
-      headers: {
-        "X-Shopify-Access-Token": accessToken,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        webhook: { topic: s.topic, address: `${base}${s.path}`, format: "json" },
-      }),
+  const created: string[] = [];
+  for (const s of WEBHOOK_SUBSCRIPTIONS) {
+    const key = `${s.topic.toLowerCase()}@${base}${s.path}`.toLowerCase();
+    if (have.has(key)) continue;
+    const mutation = `
+      mutation webhookSubscriptionCreate($topic: WebhookSubscriptionTopic!, $url: URL!) {
+        webhookSubscriptionCreate(topic: $topic, webhookSubscription: { callbackUrl: $url, format: JSON }) {
+          userErrors { field message }
+          webhookSubscription { id }
+        }
+      }`;
+    const res = await adminGraphql<{
+      webhookSubscriptionCreate: {
+        userErrors: Array<{ message: string }>;
+        webhookSubscription: { id: string } | null;
+      };
+    }>(shop, accessToken, mutation, {
+      topic: s.topic,
+      url: `${base}${s.path}`,
     });
-    if (!res.ok) {
-      const body = await res.text();
-      throw new Error(`webhook create ${s.topic} → ${res.status}: ${body.slice(0, 200)}`);
+    const errs = res.webhookSubscriptionCreate?.userErrors ?? [];
+    if (errs.length) {
+      throw new Error(`webhook create ${s.topic}: ${errs.map((e) => e.message).join("; ")}`);
     }
+    created.push(s.topic);
   }
-  return { created: missing.map((s) => s.topic), existing: WEBHOOK_SUBSCRIPTIONS.length - missing.length };
+  return { created, existing: WEBHOOK_SUBSCRIPTIONS.length - created.length };
 }
