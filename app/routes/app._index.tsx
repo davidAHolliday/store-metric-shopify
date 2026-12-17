@@ -61,6 +61,8 @@ import {
   type StoreView,
 } from "../components/dashboard-ui";
 import { RevenueChart } from "../components/revenue-chart";
+import { BillingApiError } from "../lib/billing.server";
+import { redirect } from "@remix-run/node";
 
 const VIEW_NAME = "dashboard";
 const MYSHOP_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
@@ -107,6 +109,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         console.log(`[billing-sync] ${shop}: synced=${r.synced} plan=${r.plan}`);
       } catch (e) {
         console.error(`[billing-sync] ${shop} FAILED:`, e instanceof Error ? e.message.slice(0, 200) : e);
+        // M4.19b: stale offline token → force one silent OAuth round-trip so
+        // the next load syncs with a live token (fixes plan-stuck-on-Free
+        // after reinstall under expiringOfflineAccessTokens).
+        if (e instanceof BillingApiError && e.status && e.status >= 400 && e.status < 500) {
+          throw redirect(`/auth?shop=${encodeURIComponent(shop)}`);
+        }
       }
     }
   } catch {

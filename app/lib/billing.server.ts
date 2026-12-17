@@ -52,7 +52,13 @@ function appUrl(): string {
 // Raw Admin GraphQL (small helper; avoids SDK billing surface surprises)
 // ---------------------------------------------------------------------------
 
-class BillingApiError extends Error {}
+export class BillingApiError extends Error {
+  status?: number;
+  constructor(msg: string, status?: number) {
+    super(msg);
+    this.status = status;
+  }
+}
 
 export async function adminGraphql<T = Record<string, unknown>>(
   shop: string,
@@ -71,7 +77,7 @@ export async function adminGraphql<T = Record<string, unknown>>(
     body: JSON.stringify({ query, variables }),
   });
   if (!res.ok) {
-    throw new BillingApiError(`admin graphql → ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    throw new BillingApiError(`admin graphql → ${res.status}: ${(await res.text()).slice(0, 200)}`, res.status);
   }
   const body = (await res.json()) as {
     data?: T;
@@ -381,7 +387,16 @@ export async function syncSubscriptionFromShopify(
   accessToken: string,
 ): Promise<{ synced: boolean; plan: PlanName }> {
   console.log(`[sync] ${shop}: token ${accessToken.slice(0,14)}…, expires-check at call time (mirrored sessions rotate hourly)`);
-  const remotes = await fetchActiveSubscriptions(shop, accessToken);
+  let remotes: RemoteSubscription[];
+  try {
+    remotes = await fetchActiveSubscriptions(shop, accessToken);
+  } catch (err) {
+    console.error(`[sync] ${shop}: fetchActiveSubscriptions FAILED:`, err instanceof Error ? err.message.slice(0, 180) : err);
+    if (err instanceof BillingApiError && err.status && err.status >= 400 && err.status < 500) {
+      throw err; // let caller trigger re-auth
+    }
+    return { synced: false, plan: await effectivePlanForShop(shop) };
+  }
   const running = remotes.filter((r) =>
     ["ACTIVE", "ACCEPTED", "TRIAL"].includes(String(r.status ?? "").toUpperCase()),
   );
