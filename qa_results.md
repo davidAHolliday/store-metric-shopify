@@ -1,4 +1,4 @@
-# QA Automated Run — 2026-12-15 18:38 UTC
+# QA Automated Run — 2026-12-16 02:28 UTC
 
 | Case | Status | Detail |
 |---|---|---|
@@ -6,15 +6,15 @@
 | G2 terms page | PASS | code=200 |
 | G4 404 sane | PASS | code=404 |
 | G3 root responds/redirects | PASS | code=302 |
-| B1 numbers render | PASS |  |
-| B1b plan shown | PASS |  |
-| B2 store context | PASS |  |
-| B5 sync executed (M4.13) | PASS |  |
+| B1 numbers render | FAIL | Your connection needs to be verified before you can proceed |
+| B1b plan shown | FAIL | Your connection needs to be verified before you can proceed |
+| B2 store context | FAIL | Your connection needs to be verified before you can proceed |
+| B5 sync executed (M4.13) | FAIL | Your connection needs to be verified before you can proceed |
 | E-widget config route | PASS | code=302 |
-| F4 webhook receipts recent-7d | PASS | 250 receipts |
-| F4b order facts present | PASS | 60 facts |
-| D1 fleet stores in DB | PASS | 1 stores |
-| C1 plan row synced (M4.13 proof) | PASS | plan=PRO |
+| F4 webhook receipts recent-7d | PASS | 257 receipts |
+| F4b order facts present | PASS | 62 facts |
+| D1 fleet stores in DB | PASS | 3 stores |
+| C1 plan row synced (M4.13 proof) | PASS | plan=SCALE |
 
 ## Manual items for Rob
 - A1 fresh install OAuth consent
