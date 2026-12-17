@@ -117,8 +117,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         }
       }
     }
-  } catch {
-    /* billing sync failure must never block the dashboard */
+  } catch (e) {
+    // billing sync failure must never block the dashboard — EXCEPT the
+    // M4.19b re-auth redirect, which must propagate (it's the cure).
+    if (e instanceof Response) throw e;
+    console.error('[billing-sync] outer:', e instanceof Error ? e.message.slice(0, 160) : e);
   }
   const plan = await effectivePlanForShop(shop);
   const caps = PLANS[plan].caps;
