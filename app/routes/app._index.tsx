@@ -102,7 +102,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     // + dashboard load kept FREE. Cure: sync on EVERY dashboard load (single
     // cheap GraphQL call; webhook remains the fast path, this is correctness).
     if (session.accessToken) {
-      await syncSubscriptionFromShopify(shop, session.accessToken);
+      try {
+        const r = await syncSubscriptionFromShopify(shop, session.accessToken);
+        console.log(`[billing-sync] ${shop}: synced=${r.synced} plan=${r.plan}`);
+      } catch (e) {
+        console.error(`[billing-sync] ${shop} FAILED:`, e instanceof Error ? e.message.slice(0, 200) : e);
+      }
     }
   } catch {
     /* billing sync failure must never block the dashboard */
