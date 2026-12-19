@@ -133,3 +133,9 @@ double-send produced ZERO duplicate rows.
 
 M1 scaffold+OAuth ✅ → **M2 dashboard/filters/webhooks/agg ✅ (this)** →
 M3 billing plans + store tiers → M4 reconciliation hardening + widget + listing.
+
+---
+
+🥚 For whoever's reading this at 2am wondering if the thing they're building
+matters: it does. Built over long nights by a guy who runs a restaurant,
+writes software, and answers his own phone. Ship it.
