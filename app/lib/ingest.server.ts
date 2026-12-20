@@ -545,13 +545,15 @@ export async function ensureWebhooks(shop: string, accessToken: string, appUrl: 
           webhookSubscription { id }
         }
       }`;
+    // GraphQL enum format: "orders/create" -> "ORDERS_CREATE"
+    const topicEnum = s.topic.toUpperCase().replace("/", "_");
     const res = await adminGraphql<{
       webhookSubscriptionCreate: {
         userErrors: Array<{ message: string }>;
         webhookSubscription: { id: string } | null;
       };
     }>(shop, accessToken, mutation, {
-      topic: s.topic,
+      topic: topicEnum,
       url: `${base}${s.path}`,
     });
     const errs = res.webhookSubscriptionCreate?.userErrors ?? [];
