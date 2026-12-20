@@ -26,9 +26,11 @@ api_version = "2026-10"
 
   # M3 billing: plan state sync (local mirror + webhook as source of truth)
   # Handled by: /app/routes/webhooks.app.subscriptions.update.tsx
-  [[webhooks.subscriptions]]
-  uri = "/webhooks/app/subscriptions/update"
-  topics = ["app/subscriptions/update"]
+  # M3 billing: app/subscriptions/update DEPRECATED under Shopify App Pricing
+  # (2026) — deploy rejects it as invalid topic. Plan state syncs via
+  # every-load billing sync (M4.13/M4.19) + App Pricing platform events.
+  # Route /app/routes/webhooks.app.subscriptions.update.tsx retained for
+  # legacy delivery compatibility.
 
   # Handled by: /app/routes/webhooks.app.scopes_update.tsx
   [[webhooks.subscriptions]]
@@ -42,7 +44,7 @@ api_version = "2026-10"
   uri = "/webhooks/orders/create"
 
   [[webhooks.subscriptions]]
-  topics = ["orders/update"]
+  topics = ["orders/updated"]
   uri = "/webhooks/orders/update"
 
   [[webhooks.subscriptions]]
@@ -51,15 +53,15 @@ api_version = "2026-10"
 
   # GDPR mandatory webhooks (compliance) — /app/routes/webhooks.gdpr.$topic.tsx
   [[webhooks.subscriptions]]
-  topics = ["customers/data_request"]
+  compliance_topics = ["customers/data_request"]
   uri = "/webhooks/gdpr/customers_data_request"
 
   [[webhooks.subscriptions]]
-  topics = ["customers/redact"]
+  compliance_topics = ["customers/redact"]
   uri = "/webhooks/gdpr/customers_redact"
 
   [[webhooks.subscriptions]]
-  topics = ["shop/redact"]
+  compliance_topics = ["shop/redact"]
   uri = "/webhooks/gdpr/shop_redact"
 
 [pos]
@@ -67,4 +69,3 @@ embedded = false
 
 [build]
 automatically_update_urls_on_dev = false
-include_config_on_deploy = true
