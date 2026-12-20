@@ -529,9 +529,11 @@ export async function ensureWebhooks(shop: string, accessToken: string, appUrl: 
   const listed = await adminGraphql<{
     webhookSubscriptions: { edges: Array<{ node: { topic: string; endpoint: { callbackUrl?: string } } }> };
   }>(shop, accessToken, listQ);
+  // Normalize both sides to slash-form ("ORDERS_CREATE" -> "orders/create")
+  const enumToSlash = (t: string) => t.toLowerCase().replace(/_/g, "/");
   const have = new Set(
     (listed.webhookSubscriptions?.edges ?? []).map((e) =>
-      `${String(e.node.topic).toLowerCase()}@${(e.node.endpoint as { callbackUrl?: string })?.callbackUrl ?? ""}`.toLowerCase(),
+      `${enumToSlash(String(e.node.topic))}@${(e.node.endpoint as { callbackUrl?: string })?.callbackUrl ?? ""}`.toLowerCase(),
     ),
   );
   const created: string[] = [];
@@ -557,10 +559,13 @@ export async function ensureWebhooks(shop: string, accessToken: string, appUrl: 
       url: `${base}${s.path}`,
     });
     const errs = res.webhookSubscriptionCreate?.userErrors ?? [];
-    if (errs.length) {
-      throw new Error(`webhook create ${s.topic}: ${errs.map((e) => e.message).join("; ")}`);
+    const taken = errs.filter((e) => /already been taken/i.test(e.message));
+    const fatal = errs.filter((e) => !/already been taken/i.test(e.message));
+    if (fatal.length) {
+      throw new Error(`webhook create ${s.topic}: ${fatal.map((e) => e.message).join("; ")}`);
     }
-    created.push(s.topic);
+    // "already taken" = another process registered it first; count as existing
+    if (!taken.length) created.push(s.topic);
   }
   return { created, existing: WEBHOOK_SUBSCRIPTIONS.length - created.length };
 }
