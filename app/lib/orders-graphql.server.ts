@@ -28,12 +28,16 @@ interface RestShape {
   test: boolean;
   cancelledAt: string | null;
   lineItems: { edges: Array<{ node: { quantity: number } }> };
-  refundSet: {
+  refunds: {
     edges: Array<{
       node: {
         id: string;
         createdAt: string;
-        transactions: Array<{ kind: string; amountSet: { shopMoney: { amount: string } } }>;
+        transactions: {
+          edges: Array<{
+            node: { kind: string; amountSet: { shopMoney: { amount: string } } };
+          }>;
+        };
       };
     }>;
   };
@@ -53,12 +57,16 @@ const ORDERS_QUERY = `
           tags
           currentTotalPriceSet { shopMoney { amount currencyCode } }
           lineItems(first: 100) { edges { node { quantity } } }
-          refundSet(first: 20) {
+          refunds(first: 20) {
             edges {
               node {
                 id
                 createdAt
-                transactions(first: 50) { kind amountSet { shopMoney { amount } } }
+                transactions(first: 50) {
+                  edges {
+                    node { kind amountSet { shopMoney { amount } } }
+                  }
+                }
               }
             }
           }
@@ -76,11 +84,13 @@ function gidToNumeric(gid: string): string {
 
 /** Map a GraphQL order node onto the legacy RestOrder interchange shape. */
 export function gqlOrderToRest(node: RestShape): import("./ingest.server").RestOrder {
-  const refunds = (node.refundSet?.edges ?? []).map((e) => ({
+  const refunds = (node.refunds?.edges ?? []).map((e) => ({
     id: e.node.id,
     created_at: e.node.createdAt,
-    // sum only refund-kind transactions (exclude authorization etc.)
-    transactions: (e.node.transactions ?? [])
+    // sum only refund-kind transactions (exclude authorization etc.);
+    // transactions is a connection — unwrap edges
+    transactions: (e.node.transactions?.edges ?? [])
+      .map((te) => te.node)
       .filter((t) => (t.kind ?? "").toLowerCase() === "refund")
       .map((t) => ({ amount: t.amountSet?.shopMoney?.amount ?? "0" })),
   }));
