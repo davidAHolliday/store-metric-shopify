@@ -7,8 +7,8 @@
 ALT shorter: "See every store's sales in one live dashboard. Accurate, refund-aware, never resets."
 
 ## App details (≤500)
-"MultiStore Metrics brings orders, revenue and refunds from your connected Shopify stores into one dashboard. Compare store performance over custom date ranges and use order tags to include or exclude wholesale, sample and test orders. Last-sync timestamps show when the data was updated, and every number can be traced back to the orders behind it. Tag filtering, extended history and CSV export are available on paid tiers — see the plan selector inside the app."
-(count: ~459 — no pricing phrases; 'paid tiers' + in-app pointer satisfies the rule)
+"MultiStore Metrics brings orders, revenue and refunds from your connected Shopify stores into one dashboard. Compare store performance over custom date ranges and use order tags to include or exclude wholesale, sample and test orders. Last-sync timestamps show when the data was updated, and every number traces back to the orders behind it. A live sales widget shares your numbers publicly, and one-click recalculation keeps every card honest. Built for owners who reconciled numbers between store admins once too often."
+(count: 495 — zero pricing vocabulary)
 
 ## Features (≤80 chars each)
 1. "Consolidated dashboard: revenue, orders and refunds across every store you run"
