@@ -385,7 +385,16 @@ export async function backfillStore(
   await rollupStore(store.id);
   await prisma.store.update({
     where: { id: store.id },
-    data: { lastReconciledAt: new Date(), driftFlag: false, driftDetail: null },
+    data: {
+      lastReconciledAt: new Date(),
+      // M4.21d: a successful backfill IS a sync — update lastSyncedAt even
+      // when every order already existed (upsert-noops). The card badge
+      // otherwise shows "Last synced: 8d ago" right after a fresh, healthy
+      // backfill (Rob, 2026-12-20).
+      lastSyncedAt: orders.length > 0 ? new Date() : undefined,
+      driftFlag: false,
+      driftDetail: null,
+    },
   });
   return { orders: ingested };
 }
