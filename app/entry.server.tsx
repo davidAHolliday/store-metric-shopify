@@ -34,6 +34,12 @@ export default async function handleRequest(
           const stream = createReadableStreamFromReadable(body);
 
           responseHeaders.set("Content-Type", "text/html");
+          // embedded app: allow Shopify admin frames (review item 2.11/3.2.3)
+          responseHeaders.set(
+            "Content-Security-Policy",
+            "frame-ancestors https://*.shopify.com https://admin.shopify.com https://*.myshopify.com 'self';"
+          );
+          responseHeaders.delete("X-Frame-Options");
           resolve(
             new Response(stream, {
               headers: responseHeaders,
