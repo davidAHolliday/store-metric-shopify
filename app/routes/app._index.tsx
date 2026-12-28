@@ -5,6 +5,7 @@ import type {
 } from "@remix-run/node";
 import { json } from "@remix-run/node";
 import { useFetcher, useLoaderData, useNavigation, useRouteError } from "@remix-run/react";
+import { redirectWithAppBridgeHeaders } from "@shopify/shopify-app-remix/server";
 import {
   Banner,
   Button,
@@ -113,7 +114,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         // the next load syncs with a live token (fixes plan-stuck-on-Free
         // after reinstall under expiringOfflineAccessTokens).
         if (e instanceof BillingApiError && e.status && e.status >= 400 && e.status < 500) {
-          throw redirect(`/auth?shop=${encodeURIComponent(shop)}`);
+          // M4.24: embedded context — a plain 302 navigates the iframe to
+          // accounts.shopify.com, which refuses framing ("refused to connect").
+          // App Bridge headers make the TOP document perform the re-auth.
+          throw redirectWithAppBridgeHeaders(`/auth?shop=${encodeURIComponent(shop)}`);
         }
       }
     }
