@@ -3,9 +3,10 @@ import type {
   HeadersFunction,
   LoaderFunctionArgs,
 } from "@remix-run/node";
-import { json } from "@remix-run/node";
+import { json, redirect } from "@remix-run/node";
 import { useFetcher, useLoaderData, useNavigation, useRouteError } from "@remix-run/react";
-import { redirectWithAppBridgeHeaders } from "@shopify/shopify-app-remix/server";
+// App Bridge re-auth helper lives in the auth helpers module (not the package root):
+import { redirectWithAppBridgeHeaders } from "@shopify/shopify-app-remix/dist/server/authenticate/admin/helpers/redirect-with-app-bridge-headers.js";
 import {
   Banner,
   Button,
