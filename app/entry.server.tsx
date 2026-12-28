@@ -34,12 +34,13 @@ export default async function handleRequest(
           const stream = createReadableStreamFromReadable(body);
 
           responseHeaders.set("Content-Type", "text/html");
-          // embedded app: allow Shopify admin frames (review item 2.11/3.2.3)
-          responseHeaders.set(
-            "Content-Security-Policy",
-            "frame-ancestors https://*.shopify.com https://admin.shopify.com https://*.myshopify.com 'self';"
-          );
-          responseHeaders.delete("X-Frame-Options");
+          // A5: the SDK's addDocumentResponseHeaders (called above) already sets
+          // the correct per-shop CSP for embedded documents:
+          //   frame-ancestors https://<shop> https://admin.shopify.com
+          //     https://*.spin.dev https://admin.myshopify.io https://admin.shop.dev
+          // (verified in @shopify/shopify-app-remix .../add-response-headers.mjs
+          // for isEmbeddedApp + shop param). The previous static blanket list
+          // overwrote that policy and is removed — no manual CSP here.
           resolve(
             new Response(stream, {
               headers: responseHeaders,
