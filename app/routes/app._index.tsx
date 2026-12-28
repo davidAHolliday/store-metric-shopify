@@ -5,8 +5,16 @@ import type {
 } from "@remix-run/node";
 import { json, redirect } from "@remix-run/node";
 import { useFetcher, useLoaderData, useNavigation, useRouteError } from "@remix-run/react";
-// App Bridge re-auth helper lives in the auth helpers module (not the package root):
-import { redirectWithAppBridgeHeaders } from "@shopify/shopify-app-remix/dist/server/authenticate/admin/helpers/redirect-with-app-bridge-headers.js";
+// App Bridge re-auth helper: vendor the exact mechanism shopify-app-remix uses
+// internally (it isn't exported from the package root).
+const REAUTH_URL_HEADER = "X-Shopify-API-Request-Failure-Reauthorize-Url";
+function throwAppBridgeReauth(redirectUri: string): never {
+  throw new Response(undefined, {
+    status: 401,
+    statusText: "Unauthorized",
+    headers: new Headers({ [REAUTH_URL_HEADER]: redirectUri }),
+  });
+}
 import {
   Banner,
   Button,
@@ -64,7 +72,6 @@ import {
 } from "../components/dashboard-ui";
 import { RevenueChart } from "../components/revenue-chart";
 import { BillingApiError } from "../lib/billing.server";
-import { redirect } from "@remix-run/node";
 
 const VIEW_NAME = "dashboard";
 const MYSHOP_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
@@ -117,8 +124,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         if (e instanceof BillingApiError && e.status && e.status >= 400 && e.status < 500) {
           // M4.24: embedded context — a plain 302 navigates the iframe to
           // accounts.shopify.com, which refuses framing ("refused to connect").
-          // App Bridge headers make the TOP document perform the re-auth.
-          throw redirectWithAppBridgeHeaders(`/auth?shop=${encodeURIComponent(shop)}`);
+          // 401 + X-Shopify-API-Request-Failure-Reauthorize-Url makes App Bridge
+          // perform the re-auth on the TOP document (shopify-app-remix's own
+          // redirectWithAppBridgeHeaders mechanism, vendored).
+          throwAppBridgeReauth(`/auth?shop=${encodeURIComponent(shop)}`);
         }
       }
     }
