@@ -8,24 +8,18 @@ import { NavMenu } from "@shopify/app-bridge-react";
 const ACCENT_BLUE = "#2e74e9";
 import polarisStyles from "@shopify/polaris/build/esm/styles.css?url";
 
-import { authenticateStandaloneAdmin } from "../shopify.server";
+import { authenticateStandaloneAdmin, IS_EMBEDDED } from "../shopify.server";
 
 export const links = () => [{ rel: "stylesheet", href: polarisStyles }];
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  // M2.4: loop-breaker wrapper — falls back to the stored offline session when
-  // the browser has no usable shopify_app_session cookie (standalone mode).
   const { session } = await authenticateStandaloneAdmin(request);
 
-  // Standalone (unembedded) mode while the app runs outside the admin iframe:
-  // AppProvider's embedded bridge bounces standalone loads back to admin,
-  // causing the /auth -> exit-iframe loop observed 2026-12-12. Re-add
-  // isEmbeddedApp when the embedded strategy returns at M3.
-  const isEmbeddedApp = process.env.MM_EMBEDDED === "1";
-
+  // A3: identical embedded configuration as shopifyApp (IS_EMBEDDED) so
+  // AppProvider and the SDK can never disagree about embedding.
   return {
     apiKey: process.env.SHOPIFY_MM_CLIENT_ID || process.env.SHOPIFY_API_KEY || "",
-    isEmbeddedApp,
+    isEmbeddedApp: IS_EMBEDDED,
     shop: session.shop,
   };
 };

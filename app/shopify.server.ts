@@ -25,13 +25,33 @@ function orgIdForSessionLike(session: unknown) {
 const CLIENT_ID = process.env.SHOPIFY_MM_CLIENT_ID!;
 const SECRET = process.env.SHOPIFY_MM_SECRET;
 
-/** Shared scope list (used by shopifyApp config and the M2.4 loop-breaker). */
+/** Shared scope list (used by the shopifyApp config). */
 export const APP_SCOPES = (process.env.SCOPES || "read_orders,read_products").split(",");
 const APP_URL = process.env.SHOPIFY_APP_URL || "http://localhost:6833";
 
 if (!CLIENT_ID || !SECRET) {
   throw new Error(
     "Missing SHOPIFY_MM_CLIENT_ID / SHOPIFY_MM_SECRET. Copy .env.example to .env and fill in values.",
+  );
+}
+
+// A3: ONE embedded configuration, shared by the server SDK and AppProvider.
+// Fail closed in production — an accidentally standalone build reintroduces
+// the third-party-cookie login loop this app was migrated to fix.
+export const IS_EMBEDDED = process.env.MM_EMBEDDED === "1";
+
+if (process.env.NODE_ENV === "production" && !IS_EMBEDDED) {
+  throw new Error("MultiStore Metrics production requires MM_EMBEDDED=1");
+}
+
+// A3: fail startup on a missing/stale/localhost app URL in production rather
+// than silently falling back — the app URL drives OAuth callbacks and CSP.
+if (
+  process.env.NODE_ENV === "production" &&
+  (!APP_URL || APP_URL.includes("localhost"))
+) {
+  throw new Error(
+    "MultiStore Metrics production requires a valid HTTPS SHOPIFY_APP_URL",
   );
 }
 
@@ -47,10 +67,8 @@ const shopify = shopifyApp({
   scopes: APP_SCOPES,
   appUrl: APP_URL,
   authPathPrefix: "/auth",
-  // Mirror AppProvider's embedded stance (M2.2). When MM_EMBEDDED!=1 the app
-  // runs standalone: server skips bounce-page/id_token handling so /app renders
-  // directly. M3 restores embedding (set MM_EMBEDDED=1).
-  isEmbeddedApp: process.env.MM_EMBEDDED === "1",
+  // A3: single embedded configuration — must match AppProvider in app.tsx.
+  isEmbeddedApp: IS_EMBEDDED,
   sessionStorage: new PrismaSessionStorage(prisma),
   distribution: AppDistribution.AppStore,
   future: {
@@ -111,102 +129,12 @@ export const registerWebhooks = shopify.registerWebhooks;
 export const sessionStorage = shopify.sessionStorage;
 
 // ---------------------------------------------------------------------------
-// M2.4 — standalone (MM_EMBEDDED=0) post-OAuth landing loop-breaker
-// ---------------------------------------------------------------------------
-// Problem: after the consent callback the SDK re-lands the browser on
-// /?shop=...&hmac=...&session=<possibly-stale id>... In standalone mode the SDK
-// derives the session id EXCLUSIVELY from the signed `shopify_app_session`
-// cookie (shopify-api getCurrentSessionId → Cookies.getAndVerify; the `session`
-// URL param is never consulted for offline lookup). When that cookie is missing
-// or unverifiable (purged browser cookie, admin deep-link, third-party cookie
-// loss) authenticate.admin throws a redirect back into OAuth even though a
-// perfectly valid OFFLINE session row still exists in storage — so the browser
-// cycles / ⇄ /app ⇄ /auth and settles on /auth/login ("blank page + refresh
-// loop", Rob, 2026-12-12).
-//
-// Fix: /app* routes call this wrapper instead of authenticate.admin. When
-// authenticate.admin throws a redirect for a request that names a `shop` and a
-// USABLE offline session for that shop exists in storage, serve the request
-// with the stored session instead of bouncing. OAuth machinery (respondToOAuth
-// Requests, /auth/callback, afterAuth hook) is untouched, and nothing is
-// enabled for embedding. Revisit at M3: session tokens replace this cookie
-// dance when the embedded strategy returns.
-//
-// "Usable" ≠ SDK isActive(): scope parity is deliberately NOT required. The
-// granted scopes can lag the configured ones (e.g. session captured before a
-// scope was added, commit d50f9bc) and the SDK then bounces forever between
-// consent and consent-retention. Expiry + access token remain mandatory; scope
-// drift surfaces via the dashboard bootstrap banner instead of a redirect.
-export async function usableOfflineSession(shopInput: string) {
-  const shop = shopInput.trim().toLowerCase();
-  const offline = await sessionStorage.loadSession(`offline_${shop}`);
-  if (!offline || offline.isExpired() || !offline.accessToken) return null;
-  if (!offline.isActive(APP_SCOPES)) {
-    console.log(
-      `[standalone-auth] ${shop}: granted scopes "${offline.scope}" lag configured "${APP_SCOPES.join(",")}" — tolerating (loop-breaker, M2.4)`,
-    );
-  }
-  return offline;
-}
-
+// A3: single auth path — pass through to authenticate.admin. The M2.4
+// standalone loop-breaker (serve a stored offline session when the
+// shopify_app_session cookie is absent) is removed: catching an SDK redirect
+// and returning a DB session based on an unverified cookie-name check is not a
+// safe identity proof, and embedded token exchange makes it unnecessary.
+// Callers keep importing this name so routes are unchanged.
 export async function authenticateStandaloneAdmin(request: Request) {
-  if (process.env.MM_EMBEDDED === "1") {
-    return authenticate.admin(request);
-  }
-  const url = new URL(request.url);
-  let shop = url.searchParams
-    .get("shop")
-    ?.trim()
-    .toLowerCase();
-
-  // Bare /app/* links (nav menus, CTAs) carry no shop param. Fall back to the
-  // shop recorded on any active offline session so standalone navigation works
-  // like embedded navigation does (single-store installs always resolve).
-  if (!shop) {
-    const anyActive = await prisma.session.findFirst({
-      where: { isOnline: false, accessToken: { not: "" } },
-      orderBy: { id: "asc" },
-    });
-    if (anyActive?.shop) {
-      shop = anyActive.shop.toLowerCase();
-      const sep = url.search ? "&" : "?";
-      const redirected = new URL(
-        `${url.origin}${url.pathname}?${url.searchParams.toString()}${sep}shop=${shop}`,
-      );
-      return await authenticateStandaloneAdmin(
-        new Request(redirected.toString(), { headers: request.headers }),
-      );
-    }
-  }
-
-  try {
-    return await authenticate.admin(request);
-  } catch (thrown) {
-    if (
-      thrown instanceof Response &&
-      thrown.status >= 300 &&
-      thrown.status < 400 &&
-      shop
-    ) {
-      const offline = await usableOfflineSession(shop);
-      // M4.14 (cold-incognito QA): the loop-breaker must not serve merchant
-      // data to arbitrary unauthenticated visitors. Require EITHER a shopify
-      // session cookie (browser has completed OAuth before) OR the request to
-      // originate from a same-site navigation we can verify via the cookie
-      // jar. Cookie-less cold requests get the standard login redirect; the
-      // OAuth flow mints the cookie, after which the loop-breaker applies.
-      const cookieHeader = request.headers.get("cookie") ?? "";
-      const hasSessionCookie = /shopify_app_session/.test(cookieHeader);
-      if (offline && hasSessionCookie) {
-        console.log(
-          `[standalone-auth] ${shop}: stale session cookie + active offline session — rendering directly (loop-breaker)`,
-        );
-        // Narrow cast: /app* routes only consume `session` from the context.
-        return { session: offline } as Awaited<
-          ReturnType<typeof authenticate.admin>
-        >;
-      }
-    }
-    throw thrown;
-  }
+  return authenticate.admin(request);
 }
