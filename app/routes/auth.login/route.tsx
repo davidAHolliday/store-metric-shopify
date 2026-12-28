@@ -20,13 +20,17 @@ import { loginErrorMessage } from "./error.server";
 export const links = () => [{ rel: "stylesheet", href: polarisStyles }];
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
+  console.log(`[login-hop] GET ${new URL(request.url).search || "(no params)"} | cookie: ${(request.headers.get("cookie")||"none").slice(0,80)}`);
   const errors = loginErrorMessage(await login(request));
+  console.log("[login-hop] login() returned form (no redirect)");
 
   return { errors, polarisTranslations };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
+  console.log(`[login-hop] POST shop=${(await request.clone().formData()).get("shop")}`);
   const errors = loginErrorMessage(await login(request));
+  console.log("[login-hop] login() done after POST");
 
   return {
     errors,
