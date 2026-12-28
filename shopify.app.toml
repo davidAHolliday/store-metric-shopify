@@ -10,6 +10,9 @@ embedded = true
 [access_scopes]
 # Matches scopes enabled on the Partner dashboard app
 scopes = "read_orders,read_products"
+# A2: managed installation is the intended mode — explicit so the released
+# config cannot silently fall back to the legacy install flow.
+use_legacy_install_flow = false
 
 [auth]
 redirect_urls = [
