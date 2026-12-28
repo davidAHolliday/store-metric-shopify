@@ -43,7 +43,7 @@ export default function Auth() {
     <PolarisAppProvider i18n={loaderData.polarisTranslations}>
       <Page>
         <Card>
-          <Form method="post" target="_top">
+          <form method="post" action="/auth/login" target="_top">
             <FormLayout>
               <Text variant="headingMd" as="h2">
                 Log in
@@ -60,7 +60,7 @@ export default function Auth() {
               />
               <Button submit>Log in</Button>
             </FormLayout>
-          </Form>
+          </form>
         </Card>
       </Page>
     </PolarisAppProvider>
