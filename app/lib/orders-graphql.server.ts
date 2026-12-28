@@ -28,7 +28,7 @@ interface RestShape {
   test: boolean;
   cancelledAt: string | null;
   lineItems: { edges: Array<{ node: { quantity: number } }> };
-  refundSet: Array<{
+  refunds: Array<{
     id: string;
     createdAt: string;
     transactions: {
@@ -53,7 +53,7 @@ const ORDERS_QUERY = `
           tags
           currentTotalPriceSet { shopMoney { amount currencyCode } }
           lineItems(first: 100) { edges { node { quantity } } }
-          refundSet {
+          refunds(first: 20) {
             id
             createdAt
             transactions(first: 50) {
@@ -76,7 +76,7 @@ function gidToNumeric(gid: string): string {
 
 /** Map a GraphQL order node onto the legacy RestOrder interchange shape. */
 export function gqlOrderToRest(node: RestShape): import("./ingest.server").RestOrder {
-  const refunds = (node.refundSet ?? []).map((r) => ({
+  const refunds = (node.refunds ?? []).map((r) => ({
     id: r.id,
     created_at: r.createdAt,
     // sum only refund-kind transactions (exclude authorization etc.);
