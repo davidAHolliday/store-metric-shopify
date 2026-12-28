@@ -54,11 +54,13 @@ const shopify = shopifyApp({
   sessionStorage: new PrismaSessionStorage(prisma),
   distribution: AppDistribution.AppStore,
   future: {
-    // Temporarily disabled to force classic OAuth consent grant: token-exchange
-    // flow silently keeps PRE-EXISTING scope grants, so newly-added read_orders
-    // and Protected Customer Data approval never reach the merchant. Restore
-    // after re-consent completes (M3 prep). See commit msg.
-    // unstable_newEmbeddedAuthStrategy: true,
+    // M4.26 (Dec 28): ENABLED — required for embedded apps. Classic auth-code
+    // flow sets the session cookie inside the admin iframe (third-party
+    // context) which Chrome blocks, so the session never survives to the next
+    // load ("refused to connect" / login loop). Token exchange rides the
+    // Authorization header — no cookie dependency. Scope-consent caveat was
+    // resolved by full uninstall/reinstall re-consent during M4 review.
+    unstable_newEmbeddedAuthStrategy: true,
     expiringOfflineAccessTokens: true,
   },
   ...(process.env.SHOP_CUSTOM_DOMAIN
