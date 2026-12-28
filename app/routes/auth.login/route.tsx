@@ -19,18 +19,25 @@ import { loginErrorMessage } from "./error.server";
 
 export const links = () => [{ rel: "stylesheet", href: polarisStyles }];
 
+// A6: safe metadata only — no raw query strings, cookie values or shop text.
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  console.log(`[login-hop] GET ${new URL(request.url).search || "(no params)"} | cookie: ${(request.headers.get("cookie")||"none").slice(0,80)}`);
+  const u = new URL(request.url);
+  console.info("[login-hop]", {
+    method: request.method,
+    path: u.pathname,
+    hasShop: u.searchParams.has("shop"),
+    hasCookie: request.headers.has("cookie"),
+  });
   const errors = loginErrorMessage(await login(request));
-  console.log("[login-hop] login() returned form (no redirect)");
+  console.info("[login-hop] login() returned form (no redirect)");
 
   return { errors, polarisTranslations };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  console.log(`[login-hop] POST shop=${(await request.clone().formData()).get("shop")}`);
+  console.info("[login-hop]", { method: request.method, path: new URL(request.url).pathname });
   const errors = loginErrorMessage(await login(request));
-  console.log("[login-hop] login() done after POST");
+  console.info("[login-hop] login() done after POST");
 
   return {
     errors,
