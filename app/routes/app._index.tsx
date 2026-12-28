@@ -5,16 +5,6 @@ import type {
 } from "@remix-run/node";
 import { json, redirect } from "@remix-run/node";
 import { useFetcher, useLoaderData, useNavigation, useRouteError } from "@remix-run/react";
-// App Bridge re-auth helper: vendor the exact mechanism shopify-app-remix uses
-// internally (it isn't exported from the package root).
-const REAUTH_URL_HEADER = "X-Shopify-API-Request-Failure-Reauthorize-Url";
-function throwAppBridgeReauth(redirectUri: string): never {
-  throw new Response(undefined, {
-    status: 401,
-    statusText: "Unauthorized",
-    headers: new Headers({ [REAUTH_URL_HEADER]: redirectUri }),
-  });
-}
 import {
   Banner,
   Button,
@@ -71,7 +61,6 @@ import {
   type StoreView,
 } from "../components/dashboard-ui";
 import { RevenueChart } from "../components/revenue-chart";
-import { BillingApiError } from "../lib/billing.server";
 
 const VIEW_NAME = "dashboard";
 const MYSHOP_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
@@ -117,23 +106,17 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         const r = await syncSubscriptionFromShopify(shop, session.accessToken);
         console.log(`[billing-sync] ${shop}: synced=${r.synced} plan=${r.plan}`);
       } catch (e) {
+        // A4: honest error logging — billing sync failure must not become a
+        // hand-built OAuth loop. 403 = missing permission, 429 = throttle,
+        // other 4xx = real API errors; the degraded SYNC state surfaces via
+        // the dashboard banner. SDK-thrown reauth Responses still propagate
+        // via the outer catch below.
         console.error(`[billing-sync] ${shop} FAILED:`, e instanceof Error ? e.message.slice(0, 200) : e);
-        // M4.19b: stale offline token → force one silent OAuth round-trip so
-        // the next load syncs with a live token (fixes plan-stuck-on-Free
-        // after reinstall under expiringOfflineAccessTokens).
-        if (e instanceof BillingApiError && e.status && e.status >= 400 && e.status < 500) {
-          // M4.24: embedded context — a plain 302 navigates the iframe to
-          // accounts.shopify.com, which refuses framing ("refused to connect").
-          // 401 + X-Shopify-API-Request-Failure-Reauthorize-Url makes App Bridge
-          // perform the re-auth on the TOP document (shopify-app-remix's own
-          // redirectWithAppBridgeHeaders mechanism, vendored).
-          throwAppBridgeReauth(`/auth?shop=${encodeURIComponent(shop)}`);
-        }
       }
     }
   } catch (e) {
-    // billing sync failure must never block the dashboard — EXCEPT the
-    // M4.19b re-auth redirect, which must propagate (it's the cure).
+    // billing sync failure must never block the dashboard — EXCEPT re-auth
+    // Responses thrown by the SDK itself, which must propagate.
     if (e instanceof Response) throw e;
     console.error('[billing-sync] outer:', e instanceof Error ? e.message.slice(0, 160) : e);
   }
