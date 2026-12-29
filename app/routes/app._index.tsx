@@ -30,6 +30,7 @@ import {
   RestError,
 } from "../lib/ingest.server";
 import { authorizedStoreScope, findAuthorizedStore } from "../lib/auth.server";
+import { createConnectionInvite } from "../lib/connect.server";
 import {
   clampHistoryWindow,
   gateConnectStore,
@@ -64,7 +65,6 @@ import {
 import { RevenueChart } from "../components/revenue-chart";
 
 const VIEW_NAME = "dashboard";
-const MYSHOP_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
 
 // M4.5 PERF: webhook-registration verification used to run on EVERY dashboard
 // load (REST GET webhooks.json + create-if-missing ≈ 4+ Admin API roundtrips,
@@ -400,12 +400,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   if (intent === "connect-store") {
     const domain = String(form.get("shop") ?? "").trim().toLowerCase();
-    if (!MYSHOP_RE.test(domain)) {
-      return json({
-        ok: false,
-        message: "Enter the store’s *.myshopify.com address, e.g. your-store.myshopify.com.",
-      });
-    }
 
     // M3 plan gate: cap enforced on NEW connections only — existing stores and
     // their data stay untouched even after a downgrade (fair grace).
@@ -415,18 +409,19 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       return json({ ok: false, message: gate.reason });
     }
 
-    // Reserve the row INSIDE this merchant's partition so the dashboard lists
-    // it (pending) before install lands.
-    await prisma.store.upsert({
-      where: { shop: domain },
-      create: { shop: domain, displayName: "(pending install)", merchantOrgId: orgOf(session) },
-      update: {},
+    // B2: pending connections are INVITES in StoreConnectionInvite — never
+    // unverified Store rows. The target store must install and confirm in its
+    // own authenticated session before membership is created.
+    const result = await createConnectionInvite(session, domain);
+    if (!result.ok) {
+      return json({ ok: false, message: result.message });
+    }
+    return json({
+      ok: true,
+      installUrl: result.installUrl,
+      confirmUrl: result.confirmUrl,
+      shop: result.shop,
     });
-    const slug = encodeURIComponent(domain.replace(/\.myshopify\.com$/, ""));
-    const installUrl = `https://admin.shopify.com/store/${slug}/oauth/install?client_id=${
-      process.env.SHOPIFY_MM_CLIENT_ID ?? ""
-    }`;
-    return json({ ok: true, installUrl, shop: domain });
   }
 
   return json({ ok: false, message: "Unknown action." });
@@ -440,6 +435,7 @@ interface ConnectResult {
   ok: boolean;
   message?: string;
   installUrl?: string;
+  confirmUrl?: string;
   shop?: string;
 }
 
@@ -696,10 +692,12 @@ export default function Dashboard() {
                     >
                       <p>
                         <a href={connectFetcher.data.installUrl} target="_blank" rel="noreferrer">
-                          Open the install authorization ↗
+                          Install the app on {connectFetcher.data.shop} ↗
                         </a>{" "}
-                        in a new tab and approve access. The store starts syncing the moment you
-                        land back here.
+                        — then, signed in as that store, open its{" "}
+                        <a href={connectFetcher.data.confirmUrl}>connection confirmation link</a> to
+                        approve joining this dashboard. The store appears here once its admin
+                        confirms.
                       </p>
                     </Banner>
                   </div>

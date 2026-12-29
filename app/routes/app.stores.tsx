@@ -18,19 +18,16 @@ import { useState } from "react";
 import { TitleBar } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-remix/server";
 import { authenticateStandaloneAdmin } from "../shopify.server";
-import prisma from "../db.server";
 import { purgeStoreData } from "../lib/ingest.server";
 import { requireAuthorizedStore } from "../lib/auth.server";
+import { createConnectionInvite } from "../lib/connect.server";
 import { formatRelative } from "../lib/format";
 import { gateConnectStore } from "../lib/billing";
 import {
   countScopedStores,
   effectivePlanForShop,
   listScopedStores,
-  orgIdForSession,
 } from "../lib/billing.server";
-
-const MYSHOP_RE = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticateStandaloneAdmin(request);
@@ -55,12 +52,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   if (intent === "connect-store") {
     const domain = String(form.get("shop") ?? "").trim().toLowerCase();
-    if (!MYSHOP_RE.test(domain)) {
-      return json({
-        ok: false,
-        message: "Enter the store’s *.myshopify.com address, e.g. your-store.myshopify.com.",
-      });
-    }
 
     // M3 plan gate (new connections only — existing stores/grace unaffected).
     const connected = await countScopedStores(session);
@@ -69,22 +60,19 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       return json({ ok: false, message: gate.reason });
     }
 
-    await prisma.store.upsert({
-      where: { shop: domain },
-      create: {
-        shop: domain,
-        displayName: "(pending install)",
-        merchantOrgId: orgIdForSession(session),
-      },
-      update: {},
-    });
-    const slug = encodeURIComponent(domain.replace(/\.myshopify\.com$/, ""));
+    // B2: a pending connection is an INVITE, not a Store row. No metrics,
+    // sessions or billing data are reserved for an arbitrary submitted
+    // domain; membership is only created when the target store confirms in
+    // its own authenticated session (see app.connect.confirm.tsx).
+    const result = await createConnectionInvite(session, domain);
+    if (!result.ok) {
+      return json({ ok: false, message: result.message });
+    }
     return json({
       ok: true,
-      shop: domain,
-      installUrl: `https://admin.shopify.com/store/${slug}/oauth/install?client_id=${
-        process.env.SHOPIFY_MM_CLIENT_ID ?? ""
-      }`,
+      shop: result.shop,
+      installUrl: result.installUrl,
+      confirmUrl: result.confirmUrl,
     });
   }
 
@@ -118,6 +106,7 @@ interface Result {
   ok: boolean;
   message?: string;
   installUrl?: string;
+  confirmUrl?: string;
   shop?: string;
 }
 
@@ -225,10 +214,12 @@ export default function Stores() {
                 <Banner tone="success" title={`Authorize ${connectFetcher.data.shop}`}>
                   <p>
                     <a href={connectFetcher.data.installUrl} target="_blank" rel="noreferrer">
-                      Open install authorization ↗
+                      Install the app on {connectFetcher.data.shop} ↗
                     </a>{" "}
-                    in a new tab and approve the permissions. Sync starts the moment you land back
-                    in the app.
+                    — then, signed in as that store, open its{" "}
+                    <a href={connectFetcher.data.confirmUrl}>connection confirmation link</a> to
+                    approve joining this dashboard. The store appears here once its admin
+                    confirms.
                   </p>
                 </Banner>
               </div>

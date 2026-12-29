@@ -162,10 +162,16 @@ export async function fetchOrdersPages(
 // ---------- store registry --------------------------------------------------
 //
 // M3 PARTITIONING: ensureStore/listStores accept the merchant-org partition
-// key (see ./billing.ts orgIdFor). Store rows are created WITH an org when the
-// acting session knows it (backfill/connect flows); webhook-driven creation
-// without org context keeps the shop-anchored fallback (visible only to that
-// shop's own sessions — never another merchant's).
+// key (see ./billing.ts orgIdFor). B2: pending connect requests are NO LONGER
+// Store rows (they live in StoreConnectionInvite until the target store
+// confirms in its own authenticated session), so ensureStore can never bind a
+// store to another merchant merely because a pending request exists. Store
+// rows are created WITH an org only when verified membership exists
+// (connect.server confirmConnectionInvite) or from the store's OWN installing
+// session (backfill on auth); webhook-driven creation without org context
+// keeps the shop-anchored fallback (visible only to that shop's own sessions
+// — never another merchant's). Independent installs therefore default to
+// their own isolated workspace.
 
 export async function ensureStore(shop: string, merchantOrgId = "") {
   return prisma.store.upsert({
