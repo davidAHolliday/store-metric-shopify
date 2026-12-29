@@ -20,6 +20,7 @@ import { boundary } from "@shopify/shopify-app-remix/server";
 import { authenticateStandaloneAdmin } from "../shopify.server";
 import prisma from "../db.server";
 import { purgeStoreData } from "../lib/ingest.server";
+import { requireAuthorizedStore } from "../lib/auth.server";
 import { formatRelative } from "../lib/format";
 import { gateConnectStore } from "../lib/billing";
 import {
@@ -88,15 +89,26 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   }
 
   if (intent === "forget-store") {
-    const domain = String(form.get("shop") ?? "");
-    if (domain === session.shop) {
+    const domain = String(form.get("shop") ?? "").trim().toLowerCase();
+    if (domain === session.shop.trim().toLowerCase()) {
       return json({
         ok: false,
         message: "Can’t disconnect the store you’re viewing from — uninstall the app there instead (clean uninstall purges everything).",
       });
     }
-    await purgeStoreData({ shop: domain });
-    return json({ ok: true, message: `${domain} disconnected and its metric data deleted.` });
+    // B1: scope the target INSIDE the verified fleet before any destructive
+    // work. An arbitrary submitted domain can no longer initiate deletion.
+    let store;
+    try {
+      ({ store } = await requireAuthorizedStore(request, { shop: domain }));
+    } catch (err) {
+      if (err instanceof Response && err.status === 404) {
+        return json({ ok: false, message: "That store isn’t in your workspace." }, { status: 404 });
+      }
+      throw err;
+    }
+    await purgeStoreData({ id: store.id });
+    return json({ ok: true, message: `${store.shop} disconnected and its metric data deleted.` });
   }
 
   return json({ ok: false, message: "Unknown action." });

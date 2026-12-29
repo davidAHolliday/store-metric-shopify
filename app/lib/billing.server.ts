@@ -471,10 +471,22 @@ export function orgIdForSession(session: AdminSessionLike): string {
  * The ONLY sanctioned way to list connected stores: partition-scoped by the
  * session's merchant identity. Owner-store visibility always includes the
  * session's own shop (staff re-authorizations must never hide it).
+ *
+ * B1 FIX: the visibility predicate expects a defensive SessionIdentity whose
+ * userId is extracted via userIdFromRemixSession (offline/online sessions
+ * differ). Passing the raw session through relied on orgIdFor reading
+ * `userId` directly, which misses onlineAccessInfo.associated_user_id and so
+ * could disagree with orgIdForSession — the mismatch that let the same
+ * merchant's stores disappear depending on which helper was used. Normalize
+ * HERE so every caller scopes identically.
  */
 export async function listScopedStores(session: AdminSessionLike) {
   const all = await prisma.store.findMany({ orderBy: { createdAt: "asc" } });
-  return all.filter((s) => storeVisibleTo(s, session));
+  const identity = {
+    shop: session.shop,
+    userId: userIdFromRemixSession(session),
+  };
+  return all.filter((s) => storeVisibleTo(s, identity));
 }
 
 /** Count stores the session may still connect under the current plan's cap. */

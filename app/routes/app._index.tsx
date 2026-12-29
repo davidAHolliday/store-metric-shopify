@@ -29,6 +29,7 @@ import {
   reconcileStore,
   RestError,
 } from "../lib/ingest.server";
+import { authorizedStoreScope, findAuthorizedStore } from "../lib/auth.server";
 import {
   clampHistoryWindow,
   gateConnectStore,
@@ -362,10 +363,14 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   if (intent === "recalc-store") {
     const storeId = Number(form.get("storeId"));
+    // B1: resolve the target ONLY inside the verified fleet BEFORE reading an
+    // offline session or calling reconcileStore.
     const store = Number.isInteger(storeId)
-      ? await prisma.store.findUnique({ where: { id: storeId } })
+      ? await authorizedStoreScope(request).then(({ stores }) =>
+          findAuthorizedStore(stores, { id: storeId }),
+        )
       : null;
-    if (!store) return json({ ok: false, message: "That store is no longer connected." });
+    if (!store) return json({ ok: false, message: "That store is no longer connected." }, { status: 404 });
 
     let token: string | null =
       store.shop === session.shop ? (session.accessToken ?? null) : null;
