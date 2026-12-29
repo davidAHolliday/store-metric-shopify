@@ -171,3 +171,26 @@ model WidgetSetting {
   themeColor  String   @default("#2e74e9") // hex, applied via inline CSS var
   updatedAt   DateTime @updatedAt
 }
+
+// ---- B2: verified store connections -------------------------------------------
+// A "connect a store" request is NO LONGER a pending Store row (the old flow
+// stamped the requester's merchantOrgId onto an arbitrary submitted domain,
+// which was not proof of permission and squatted the real merchant's row).
+// Instead the requester gets a one-use, hashed, expiring invite. The TARGET
+// store must actually install the app and confirm in an authenticated session
+// whose verified shop matches the invite's target; only then is membership
+// (Store.merchantOrgId) created atomically and the invite consumed once.
+// Invite rows carry NO metrics, sessions or billing data.
+model StoreConnectionInvite {
+  id                     Int       @id @default(autoincrement())
+  requestingWorkspaceKey String // orgIdFor() key of the requesting dashboard
+  targetShop             String // myshopify domain the invite names
+  inviteTokenHash        String    @unique // sha256 hex of the one-use bearer token
+  status                 String    @default("PENDING") // PENDING | ACCEPTED | REJECTED
+  expiresAt              DateTime
+  acceptedAt             DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@index([targetShop, status])
+}
