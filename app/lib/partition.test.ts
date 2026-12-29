@@ -102,4 +102,23 @@ describe("storeVisibleTo / scopedStores — the cross-contamination guard", () =
     expect(storeVisibleTo(squatted, { shop: BOB_SHOP, userId: "222" })).toBe(true); // squatter sees what he reserved
     expect(scopedStores(world, { shop: BOB_SHOP, userId: "222" }).some((s) => s.shop === ALICE_SHOP)).toBe(false);
   });
+
+  it("B2: pending connection invites are NOT Store rows — a merely-named domain belongs to nobody", () => {
+    // Work package B2 replaced domain-squatting reservations with
+    // StoreConnectionInvite records. A store row only exists once the TARGET
+    // store installed + confirmed; before that there is nothing to see:
+    expect(storeVisibleTo({ shop: ALICE_SHOP, merchantOrgId: "" }, { shop: BOB_SHOP, userId: "222" })).toBe(false);
+    // ...and an independent install keeps its own shop-anchored partition,
+    // never joining the requester's fleet by itself:
+    expect(storeVisibleTo({ shop: ALICE_SHOP, merchantOrgId: `shop:${ALICE_SHOP}` }, { shop: BOB_SHOP, userId: "222" })).toBe(false);
+  });
+
+  it("B2: confirmed invite membership makes the target visible to the requesting workspace only", () => {
+    // Bob's dashboard invited Alice's store; Alice confirmed in her own
+    // authenticated session → the row carries Bob's workspace key:
+    const confirmed = { shop: ALICE_SHOP, merchantOrgId: "uid:222" };
+    expect(storeVisibleTo(confirmed, { shop: BOB_SHOP, userId: "222" })).toBe(true);
+    // ...while a third merchant still sees nothing:
+    expect(storeVisibleTo(confirmed, { shop: CAROL_SHOP, userId: "333" })).toBe(false);
+  });
 });
